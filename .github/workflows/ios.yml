@@ -1,0 +1,57 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Compilar iOS
+    runs-on: macos-latest
+
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Instalar Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Ver versión de Flutter
+        run: flutter --version
+
+      - name: Instalar dependencias
+        run: flutter pub get
+
+      - name: Instalar CocoaPods
+        run: |
+          cd ios
+          pod install
+          cd ..
+
+      - name: Compilar iOS sin firmar (para probar)
+        run: flutter build ios --release --no-codesign
+
+      - name: Crear carpeta IPA
+        run: mkdir -p build/ios/ipa
+
+      - name: Empaquetar .app en .ipa sin firmar
+        run: |
+          APP_PATH=$(find build/ios/iphoneos -name "*.app" | head -n 1)
+          echo "App encontrada: $APP_PATH"
+          mkdir -p Payload
+          cp -r "$APP_PATH" Payload/
+          zip -r build/ios/ipa/uvida.ipa Payload
+          rm -rf Payload
+          ls -lh build/ios/ipa/
+
+      - name: Subir IPA como archivo descargable
+        uses: actions/upload-artifact@v4
+        with:
+          name: uvida-ios
+          path: build/ios/ipa/uvida.ipa
+          retention-days: 7
