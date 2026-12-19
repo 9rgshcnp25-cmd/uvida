@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UVIDA</title>
+<style>
+body{font-family:Arial;background:#0f172a;color:white;margin:0;padding:16px}
+.card{background:white;color:#111;border-radius:16px;padding:16px;margin:12px 0}
+input,textarea{width:100%;padding:12px;margin:6px 0;border:1px solid #ddd;border-radius:10px;box-sizing:border-box}
+button{background:#facc15;border:0;padding:12px;border-radius:10px;font-weight:bold;width:100%;margin-top:6px;cursor:pointer}
+h1{text-align:center;color:#facc15}.nota{background:#f8fafc;padding:12px;border-radius:12px;margin:8px 0;color:#111}
+small{color:#64748b}
+</style>
+</head>
+<body>
+<h1>✨ UVIDA</h1>
+<p style="text-align:center">Tu vida, tus notas, tu propósito</p>
+
+<div id="auth" class="card">
+<h2>Entrar / Registrarse</h2>
+<input id="email" type="email" placeholder="Tu correo">
+<input id="pass" type="password" placeholder="Tu contraseña">
+<button id="btnLogin">Entrar</button>
+<button id="btnReg" style="background:#e2e8f0">Crear cuenta nueva</button>
+<p id="msg"></p>
+</div>
+
+<div id="app" class="card" style="display:none">
+<h2 id="bienvenida">Bienvenido</h2>
+<button id="btnOut" style="background:#fee2e2">Cerrar sesión</button>
+<h3>Nueva nota</h3>
+<input id="titulo" placeholder="Título: Ej. Oración de hoy">
+<textarea id="texto" placeholder="Escribe tu nota, oración, idea..."></textarea>
+<button id="btnGuardar">Guardar nota en UVIDA</button>
+<h3>Mis notas</h3>
+<div id="lista"></div>
+</div>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,collection,addDoc,query,where,orderBy,onSnapshot,deleteDoc,doc,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig={apiKey:"AIzaSyAypL2cRXU7GorMkxXEBEgEQXvK0rnRCY",authDomain:"uvida-bdacb.firebaseapp.com",projectId:"uvida-bdacb",storageBucket:"uvida-bdacb.firebasestorage.app",messagingSenderId:"146654837896",appId:"1:146654837896:web:f7c8e3555c2519e25b733d"};
+const app=initializeApp(firebaseConfig);
+const auth=getAuth(app); const db=getFirestore(app);
+const $=id=>document.getElementById(id);
+
+$("btnReg").onclick=async()=>{try{await createUserWithEmailAndPassword(auth,$("email").value,$("pass").value);$("msg").textContent="Cuenta creada ¡Bienvenido a UVIDA!"}catch(e){$("msg").textContent=e.message}};
+$("btnLogin").onclick=async()=>{try{await signInWithEmailAndPassword(auth,$("email").value,$("pass").value)}catch(e){$("msg").textContent="No se pudo entrar: "+e.message}};
+$("btnOut").onclick=()=>signOut(auth);
+$("btnGuardar").onclick=async()=>{if(!$("titulo").value)return alert("Ponle un título");await addDoc(collection(db,"notas"),{uid:auth.currentUser.uid,titulo:$("titulo").value,texto:$("texto").value,fecha:serverTimestamp()});$("titulo").value="";$("texto").value="";};
+
+onAuthStateChanged(auth,user=>{
+  if(user){$("auth").style.display="none";$("app").style.display="block";$("bienvenida").textContent="Bienvenido, "+user.email;
+    const q=query(collection(db,"notas"),where("uid","==",user.uid),orderBy("fecha","desc"));
+    onSnapshot(q,snap=>{$("lista").innerHTML="";snap.forEach(d=>{let n=d.data();let div=document.createElement("div");div.className="nota";div.innerHTML="<b>"+(n.titulo||"")+"</b><br>"+(n.texto||"")+"<br><small>"+(n.fecha?.toDate().toLocaleString()||"")+"</small><br><button onclick=\"borrar('"+d.id+"')\" style='background:#fee2e2;width:auto;padding:6px 12px'>Borrar</button>";$("lista").appendChild(div)})});
+  } else {$("auth").style.display="block";$("app").style.display="none";}
+});
+window.borrar=async(id)=>{if(confirm("¿Borrar esta nota?")) await deleteDoc(doc(db,"notas",id))};
+</script>
+</body>
+</html>

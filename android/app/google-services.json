@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "146654837896",
+    "project_id": "uvida-bdacb",
+    "storage_bucket": "uvida-bdacb.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:146654837896:android:1fef7811faf1513b5b733d",
+        "android_client_info": {
+          "package_name": "com.example.uvida"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCgQpfQK2mcBtbv_BPuwXCrar0uCn8gysM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

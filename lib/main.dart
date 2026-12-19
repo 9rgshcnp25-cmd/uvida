@@ -1,2132 +1,353 @@
+﻿import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart'; import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'firebase_options.dart';
 
-void main() {
-  runApp(const UvidaApp());
+void main() async { WidgetsFlutterBinding.ensureInitialized(); await cargarTemaUvida();
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  runApp(PantallaLogin(app: UvidaApp()));
 }
 
+const String whatsappDonar = '50685788146';
 const Color uvidaGreen = Color(0xFF00A651);
 const Color uvidaBlue = Color(0xFF0066CC);
 const Color bgColor = Color(0xFFF6F8F7);
 final GlobalKey<NavigatorState> navKey = GlobalKey<NavigatorState>();
+final ValueNotifier<int> temaUvidaNotifier = ValueNotifier(0);
+const List<String> nombresTemasUvida = ['1 - Azul noche','2 - Negro elegante','3 - Blanco','4 - Azul real','5 - Vino','6 - Verde esmeralda','7 - Morado imperial','8 - Gris grafito','9 - Turquesa','10 - Cafe clasico','11 - Azul cielo','12 - Dorado elegante'];
+const List<String> descTemasUvida = ['Fondo azul noche, Predeterminado','Fondo negro, Superficies grises','Fondo claro, Texto oscuro','Azul intenso, Acentos dorados','Vino, Acentos dorados','Verde profundo, Acentos esmeralda','Morado profundo, Acentos violeta','Gris grafito, Acentos ambar','Turquesa profundo, Acentos cian','Cafe calido, Acentos arena','Fondo claro, Acentos azul cielo','Negro profundo, Acentos oro'];
+ThemeData temaUvida(int i) {
+  Color bg; Color card; Color seed; Brightness b;
+  switch(i){
+    case 0: bg=const Color(0xFF0A1628); card=const Color(0xFF13294B); seed=const Color(0xFF1E3A5F); b=Brightness.dark; break;
+    case 1: bg=Colors.black; card=const Color(0xFF0B3D91); seed=Colors.grey; b=Brightness.dark; break;
+    case 2: bg=const Color(0xFFF6F8F7); card=Colors.white; seed=uvidaGreen; b=Brightness.light; break;
+    case 3: bg=const Color(0xFF0B2A6B); card=const Color(0xFF123A8A); seed=const Color(0xFF0B2A6B); b=Brightness.dark; break;
+    case 4: bg=const Color(0xFF4A0E18); card=const Color(0xFF5E1622); seed=const Color(0xFF4A0E18); b=Brightness.dark; break;
+    case 5: bg=const Color(0xFF053B2A); card=const Color(0xFF0A4D36); seed=const Color(0xFF00A651); b=Brightness.dark; break;
+    case 6: bg=const Color(0xFF2A0A4A); card=const Color(0xFF3A1363); seed=const Color(0xFF6A1B9A); b=Brightness.dark; break;
+    case 7: bg=const Color(0xFF232323); card=const Color(0xFF333333); seed=Colors.grey; b=Brightness.dark; break;
+    case 8: bg=const Color(0xFF033B3B); card=const Color(0xFF055050); seed=const Color(0xFF00BCD4); b=Brightness.dark; break;
+    case 9: bg=const Color(0xFF2B1D14); card=const Color(0xFF3E2A1D); seed=const Color(0xFF6D4C41); b=Brightness.dark; break;
+    case 10: bg=const Color(0xFFE3F2FD); card=Colors.white; seed=const Color(0xFF03A9F4); b=Brightness.light; break;
+    case 11: bg=const Color(0xFF0A0A0A); card=const Color(0xFF0B3D91); seed=const Color(0xFFD4AF37); b=Brightness.dark; break;
+    default: bg=const Color(0xFF0A1628); card=const Color(0xFF13294B); seed=const Color(0xFF1E3A5F); b=Brightness.dark; break;
+  }
+  return ThemeData(useMaterial3: true, brightness: b, scaffoldBackgroundColor: bg, cardColor: card, colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: b), appBarTheme: AppBarTheme(backgroundColor: bg, foregroundColor: b==Brightness.dark?Colors.white:Colors.black));
+}
+Future<void> guardarTemaUvida(int v) async { temaUvidaNotifier.value=v; final p=await SharedPreferences.getInstance(); await p.setInt('tema_uvida', v); }
+Future<void> cargarTemaUvida() async { final p=await SharedPreferences.getInstance(); temaUvidaNotifier.value=p.getInt('tema_uvida') ?? 0; }
+void mostrarTemasUvida(BuildContext ctx) {
+  showModalBottomSheet(context: ctx, isScrollControlled: true, builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [const Padding(padding: EdgeInsets.all(16), child: Text('Elige tu tema favorito. Se aplica al instante y se recuerda la proxima vez que abras UVIDA. Sin reiniciar.', style: TextStyle(fontWeight: FontWeight.bold))), Flexible(child: ListView.builder(shrinkWrap: true, itemCount: 12, itemBuilder: (_, i) => RadioListTile<int>(value: i, groupValue: temaUvidaNotifier.value, title: Text(nombresTemasUvida[i]), subtitle: Text(descTemasUvida[i]), onChanged: (v){ if(v!=null) guardarTemaUvida(v); Navigator.pop(c); }))), const SizedBox(height: 12)])));
+}
+void mostrarAcercaDeUvida(BuildContext ctx) {
+  String sistema = 'Windows';
+  if (Platform.isAndroid) { sistema = 'Android'; } else if (Platform.isIOS) { sistema = 'iOS'; } else if (Platform.isMacOS) { sistema = 'macOS'; } else if (Platform.isLinux) { sistema = 'Linux'; } else if (Platform.isWindows) { sistema = 'Windows'; }
+  showDialog(context: ctx, builder: (d) => AlertDialog(
+    backgroundColor: temaUvida(temaUvidaNotifier.value).cardColor,
+    title: const Text('Acerca de...', style: TextStyle(color: Colors.white)),
+    content: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('UVIDA', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white)),
+      const SizedBox(height: 8),
+      Text('Versión 2.0 para $sistema', style: const TextStyle(color: Colors.white)),
+      const SizedBox(height: 14),
+      const Text('Desarrollador: Pastor Uriel Campos', style: TextStyle(color: Colors.white)),
+      const Text('País: La Fortuna, Costa Rica', style: TextStyle(color: Colors.white)),
+      const Text('Correo: ucamposca@gmail.com', style: TextStyle(color: Colors.white)),
+      GestureDetector(onTap: () => launchUrl(Uri.parse('https://ministeriodelreinodecristo.fwh.is/'), mode: LaunchMode.externalApplication), child: const Text('Página web: https://ministeriodelreinodecristo.fwh.is/', style: TextStyle(color: Colors.white, decoration: TextDecoration.underline))),
+      const Text('Derechos de autor: © Pastor Uriel Campos', style: TextStyle(color: Colors.white)),
+      const SizedBox(height: 14),
+      const Text('UVIDA es una aplicación para ayudar a controlar su salud, medicamentos, dinero y compras.', style: TextStyle(color: Colors.white)),
+      const SizedBox(height: 10),
+      const Text('Queda prohibido modificar este programa sin la autorización del desarrollador.', style: TextStyle(color: Colors.white)),
+    ])),
+    actions: [
+      TextButton(onPressed: ()=>Navigator.pop(d), child: const Text('Cerrar', style: TextStyle(color: Colors.white))),
+      ElevatedButton(
+        onPressed: () async {
+          Navigator.pop(d);
+          final uri = Uri.parse('https://wa.me/$whatsappDonar?text=${Uri.encodeComponent('Hola Pastor Uriel, quiero donar por SINPE para apoyar UVIDA')}');
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        },
+        style: ElevatedButton.styleFrom(backgroundColor: Colors.black87, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))),
+        child: const Text('Donar por SINPE'),
+      ),
+    ],
+  ));
+}
 
 // ================= MODELOS =================
-
-class Glicemia {
-  final String fecha;
-  final String hora;
-  final int valor;
-  final String momento;
-  Glicemia({
-    required this.fecha,
-    required this.hora,
-    required this.valor,
-    required this.momento,
-  });
+class Glicemia { final String fecha; final String hora; final int valor; final String momento; Glicemia({ required this.fecha, required this.hora, required this.valor, required this.momento, }); Map<String,dynamic> toJson() => {'fecha':fecha,'hora':hora,'valor':valor,'momento':momento}; factory Glicemia.fromJson(Map<String,dynamic> j) => Glicemia(fecha: j['fecha']??'', hora: j['hora']??'', valor: (j['valor']??0) as int, momento: j['momento']??''); }
+class Presion { final String fecha; final String hora; final int alta; final int baja; final int pulso; Presion({ required this.fecha, required this.hora, required this.alta, required this.baja, required this.pulso, }); Map<String,dynamic> toJson() => {'fecha':fecha,'hora':hora,'alta':alta,'baja':baja,'pulso':pulso}; factory Presion.fromJson(Map<String,dynamic> j) => Presion(fecha: j['fecha']??'', hora: j['hora']??'', alta: (j['alta']??0) as int, baja: (j['baja']??0) as int, pulso: (j['pulso']??0) as int); }
+class Medicamento { String nombre; String dosis; String hora; String codigo; bool tomado; Medicamento({ required this.nombre, required this.dosis, required this.hora, this.codigo = '', this.tomado = false, }); Map<String,dynamic> toJson() => {'nombre':nombre,'dosis':dosis,'hora':hora,'codigo':codigo,'tomado':tomado}; factory Medicamento.fromJson(Map<String,dynamic> j) => Medicamento(nombre: j['nombre']??'', dosis: j['dosis']??'', hora: j['hora']??'', codigo: j['codigo']??'', tomado: j['tomado']??false); }
+class Movimiento { String concepto; double monto; bool esIngreso; String fecha; Movimiento({ required this.concepto, required this.monto, required this.esIngreso, required this.fecha, }); Map<String,dynamic> toJson() => {'concepto':concepto,'monto':monto,'esIngreso':esIngreso,'fecha':fecha}; factory Movimiento.fromJson(Map<String,dynamic> j) => Movimiento(concepto: j['concepto']??'', monto: (j['monto']??0).toDouble(), esIngreso: j['esIngreso']??true, fecha: j['fecha']??''); }
+class Compra { String nombre; String codigo; bool comprado; Compra({required this.nombre, this.codigo = '', this.comprado = false}); Map<String,dynamic> toJson() => {'nombre':nombre,'codigo':codigo,'comprado':comprado}; factory Compra.fromJson(Map<String,dynamic> j) => Compra(nombre: j['nombre']??'', codigo: j['codigo']??'', comprado: j['comprado']??false); }
+class Cita { String titulo; String fecha; String lugar; String tipoLugar; String doctor; String motivo; String fechaISO; String hora; Cita({ required this.titulo, required this.fecha, required this.lugar, required this.tipoLugar, this.doctor = '', this.motivo = '', this.fechaISO = '', this.hora = '', }); Map<String,dynamic> toJson() => {'titulo':titulo,'fecha':fecha,'lugar':lugar,'tipoLugar':tipoLugar,'doctor':doctor,'motivo':motivo,'fechaISO':fechaISO,'hora':hora}; factory Cita.fromJson(Map<String,dynamic> j) { String tit = j['titulo']??''; String doc = j['doctor']??''; if (doc.isEmpty && tit.isNotEmpty) { doc = tit; } return Cita(titulo: tit, fecha: j['fecha']??'', lugar: j['lugar']??'', tipoLugar: j['tipoLugar']??'EBAIS', doctor: doc, motivo: j['motivo']??'', fechaISO: j['fechaISO']??'', hora: j['hora']??''); } String get tituloMostrar { if (doctor.isNotEmpty && motivo.isNotEmpty) return 'Dr(a). $doctor - $motivo'; if (doctor.isNotEmpty) return doctor; return titulo; } String get fechaMostrar { if (fechaISO.isNotEmpty) { try { final d = DateTime.parse(fechaISO); return '${d.day}/${d.month}/${d.year}${hora.isNotEmpty ? ' - $hora' : ''}'; } catch (_) {} } return fecha; } }
+String _dosDigitos(int n) { return n < 10 ? '0$n' : '$n'; }
+String _formatoGoogle(DateTime inicio, DateTime fin) { return '${inicio.year}${_dosDigitos(inicio.month)}${_dosDigitos(inicio.day)}T${_dosDigitos(inicio.hour)}${_dosDigitos(inicio.minute)}00/${fin.year}${_dosDigitos(fin.month)}${_dosDigitos(fin.day)}T${_dosDigitos(fin.hour)}${_dosDigitos(fin.minute)}00'; }
+Future<void> abrirCitaEnCalendario(Cita ct) async {
+  String titulo = 'Cita UVIDA: ${ct.tituloMostrar} - ${ct.tipoLugar}';
+  String detalle = 'Cita guardada en UVIDA.\nDoctor: ${ct.doctor.isNotEmpty ? ct.doctor : ct.titulo}\nMotivo: ${ct.motivo.isNotEmpty ? ct.motivo : 'Control'}\nLugar: ${ct.lugar}\nTipo: ${ct.tipoLugar}\nFecha en UVIDA: ${ct.fechaMostrar}';
+  String url = 'https://calendar.google.com/calendar/r/eventedit?text=${Uri.encodeComponent(titulo)}&details=${Uri.encodeComponent(detalle)}&location=${Uri.encodeComponent(ct.lugar)}';
+  if (ct.fechaISO.isNotEmpty) { try { final d = DateTime.parse(ct.fechaISO); int h = 9; int m = 0; if (ct.hora.isNotEmpty) { final partes = ct.hora.split(':'); h = int.tryParse(partes[0]) ?? 9; m = partes.length > 1 ? (int.tryParse(partes[1]) ?? 0) : 0; } final inicio = DateTime(d.year, d.month, d.day, h, m); final fin = inicio.add(const Duration(hours: 1)); url += '&dates=${_formatoGoogle(inicio, fin)}'; } catch (_) {} }
+  await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 }
 
-class Presion {
-  final String fecha;
-  final String hora;
-  final int alta;
-  final int baja;
-  final int pulso;
-  Presion({
-    required this.fecha,
-    required this.hora,
-    required this.alta,
-    required this.baja,
-    required this.pulso,
-  });
+// ================= ESCANEAR =================
+class ScanPage extends StatelessWidget { final String titulo; const ScanPage({super.key, required this.titulo}); @override Widget build(BuildContext context) { return Scaffold(appBar: AppBar(title: Text(titulo), backgroundColor: uvidaGreen, foregroundColor: Colors.white,), body: Stack(children: [ MobileScanner(onDetect: (capture) { final barcodes = capture.barcodes; if (barcodes.isNotEmpty) { final codigo = barcodes.first.rawValue; if (codigo != null && codigo.isNotEmpty) { Navigator.pop(context, codigo); } } },), Align(alignment: Alignment.center, child: Container(width: 280, height: 180, decoration: BoxDecoration(border: Border.all(color: Colors.green, width: 3), borderRadius: BorderRadius.circular(12),),),), const Align(alignment: Alignment.bottomCenter, child: Padding(padding: EdgeInsets.all(24), child: Text('Apunte la cámara al código de barras del producto', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold, backgroundColor: Colors.black54,),),),), ],),); } }
+
+
+Future<void> _subirANube() async {
+  final user = FirebaseAuth.instance.currentUser;
+  if (user == null) return;
+  try {
+    final p = await SharedPreferences.getInstance();
+    await FirebaseFirestore.instance.collection('usuarios').doc(user.uid).set({
+      'correo': user.email ?? '',
+      'glicemias': p.getString('uvida_glicemias') ?? '[]',
+      'presiones': p.getString('uvida_presiones') ?? '[]',
+      'medicamentos': p.getString('uvida_medicamentos') ?? '[]',
+      'movimientos': p.getString('uvida_movimientos') ?? '[]',
+      'compras': p.getString('uvida_compras') ?? '[]',
+      'citas': p.getString('uvida_citas') ?? '[]',
+      'insulina': p.getString('uvida_insulina') ?? '[]',
+      'nombre': p.getString('nombre_usuario') ?? '',
+      'actualizado': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  } catch (_) {}
 }
-
-class Medicamento {
-  String nombre;
-  String dosis;
-  String hora;
-  String codigo;
-  bool tomado;
-  Medicamento({
-    required this.nombre,
-    required this.dosis,
-    required this.hora,
-    this.codigo = '',
-    this.tomado = false,
-  });
-}
-
-class Movimiento {
-  String concepto;
-  double monto;
-  bool esIngreso;
-  String fecha;
-  Movimiento({
-    required this.concepto,
-    required this.monto,
-    required this.esIngreso,
-    required this.fecha,
-  });
-}
-
-class Compra {
-  String nombre;
-  String codigo;
-  bool comprado;
-  Compra({required this.nombre, this.codigo = '', this.comprado = false});
-}
-
-class Cita {
-  String titulo;
-  String fecha;
-  String lugar;
-  String tipoLugar;
-  Cita({
-    required this.titulo,
-    required this.fecha,
-    required this.lugar,
-    required this.tipoLugar,
-  });
-}
-
-// ================= PANTALLA DE ESCANEAR =================
-
-class ScanPage extends StatelessWidget {
-  final String titulo;
-  const ScanPage({super.key, required this.titulo});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(titulo),
-        backgroundColor: uvidaGreen,
-        foregroundColor: Colors.white,
-      ),
-      body: Stack(
-        children: [
-          MobileScanner(
-            onDetect: (capture) {
-              final barcodes = capture.barcodes;
-              if (barcodes.isNotEmpty) {
-                final codigo = barcodes.first.rawValue;
-                if (codigo != null && codigo.isNotEmpty) {
-                  Navigator.pop(context, codigo);
-                }
-              }
-            },
-          ),
-          Align(
-            alignment: Alignment.center,
-            child: Container(
-              width: 280,
-              height: 180,
-              decoration: BoxDecoration(
-                border: Border.all(color: Colors.green, width: 3),
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-          ),
-          const Align(
-            alignment: Alignment.bottomCenter,
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Text(
-                'Apunte la cámara al código de barras del producto',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  backgroundColor: Colors.black54,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+Future<void> _bajarDeNube() async {
+  final user = FirebaseAuth.instance.currentUser;
+  if (user == null) return;
+  try {
+    final d = await FirebaseFirestore.instance.collection('usuarios').doc(user.uid).get();
+    if (!d.exists) return;
+    final data = d.data()!;
+    final p = await SharedPreferences.getInstance();
+    for (final k in ['uvida_glicemias','uvida_presiones','uvida_medicamentos','uvida_movimientos','uvida_compras','uvida_citas','uvida_insulina']) {
+      if (data[k] != null) await p.setString(k, data[k].toString());
+    }
+    if (data['nombre'] != null) await p.setString('nombre_usuario', data['nombre'].toString());
+  } catch (_) {}
 }
 
 // ================= APP PRINCIPAL =================
 
-class UvidaApp extends StatefulWidget {
-  const UvidaApp({super.key});
-  @override
-  State<UvidaApp> createState() => _UvidaAppState();
-}
-
+class UvidaApp extends StatefulWidget { const UvidaApp({super.key}); @override State<UvidaApp> createState() => _UvidaAppState(); }
 class _UvidaAppState extends State<UvidaApp> {
-  String nombre = "Bienvenido";
-  String emergencia = "911";
-  String? fotoPath;
-  bool cargando = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _cargar();
-  }
-
-  Future<void> _cargar() async {
-    final p = await SharedPreferences.getInstance();
-    setState(() {
-      nombre = p.getString('nombre_usuario') ?? "Bienvenido";
-      emergencia = p.getString('numero_emergencia') ?? "911";
-      fotoPath = p.getString('foto_perfil');
-      cargando = false;
-    });
-  }
-
-  Future<void> _preguntarNombre() async {
-    final ctx = navKey.currentContext;
-    if (ctx == null) return;
-    final ctrl = TextEditingController(
-      text: nombre == "Bienvenido" ? "" : nombre,
-    );
-    String? nuevo = await showDialog<String>(
-      context: ctx,
-      builder: (d) => AlertDialog(
-        title: const Text('Cambiar mi nombre'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Tu nombre',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(d),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              if (ctrl.text.trim().isNotEmpty) {
-                Navigator.pop(d, ctrl.text.trim());
-              }
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: uvidaGreen,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
-    );
-    if (nuevo != null && nuevo.isNotEmpty) {
-      final p = await SharedPreferences.getInstance();
-      await p.setString('nombre_usuario', nuevo);
-      setState(() => nombre = nuevo);
-    }
-  }
-
-  Future<void> _cambiarEmergencia() async {
-    final ctx = navKey.currentContext;
-    if (ctx == null) return;
-    final ctrl = TextEditingController(text: emergencia);
-    String? nuevo = await showDialog<String>(
-      context: ctx,
-      builder: (d) => AlertDialog(
-        title: const Text('Número de Emergencia'),
-        content: TextField(
-          controller: ctrl,
-          keyboardType: TextInputType.phone,
-          decoration: const InputDecoration(
-            labelText: 'Número',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(d),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(d, ctrl.text.trim()),
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
-    );
-    if (nuevo != null && nuevo.isNotEmpty) {
-      final p = await SharedPreferences.getInstance();
-      await p.setString('numero_emergencia', nuevo);
-      setState(() => emergencia = nuevo);
-    }
-  }
-
-  Future<void> _cambiarFoto() async {
-    final ctx = navKey.currentContext;
-    if (ctx == null) return;
-    final opcion = await showModalBottomSheet<String>(
-      context: ctx,
-      builder: (c) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.camera_alt),
-              title: const Text('Tomar foto con cámara'),
-              onTap: () => Navigator.pop(c, 'camara'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library),
-              title: const Text('Elegir de galería'),
-              onTap: () => Navigator.pop(c, 'galeria'),
-            ),
-            if (fotoPath != null)
-              ListTile(
-                leading: const Icon(Icons.delete, color: Colors.red),
-                title: const Text(
-                  'Quitar foto',
-                  style: TextStyle(color: Colors.red),
-                ),
-                onTap: () => Navigator.pop(c, 'quitar'),
-              ),
-          ],
-        ),
-      ),
-    );
-    if (opcion == 'quitar') {
-      final p = await SharedPreferences.getInstance();
-      await p.remove('foto_perfil');
-      setState(() => fotoPath = null);
-      return;
-    }
-    if (opcion == 'camara' || opcion == 'galeria') {
-      final picker = ImagePicker();
-      final XFile? img = await picker.pickImage(
-        source: opcion == 'camara'
-            ? ImageSource.camera
-            : ImageSource.gallery,
-        imageQuality: 70,
-      );
-      if (img != null) {
-        final p = await SharedPreferences.getInstance();
-        await p.setString('foto_perfil', img.path);
-        setState(() => fotoPath = img.path);
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (cargando) {
-      return const MaterialApp(
-        home: Scaffold(body: Center(child: CircularProgressIndicator())),
-      );
-    }
-    return MaterialApp(
-      navigatorKey: navKey,
-      debugShowCheckedModeBanner: false,
-      title: 'UVIDA',
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: uvidaGreen),
-        scaffoldBackgroundColor: bgColor,
-      ),
-      home: MainScreen(
-        nombre: nombre,
-        emergencia: emergencia,
-        fotoPath: fotoPath,
-        onEditarNombre: _preguntarNombre,
-        onCambiarEmergencia: _cambiarEmergencia,
-        onCambiarFoto: _cambiarFoto,
-      ),
-    );
-  }
+  String nombre = "Bienvenido"; String emergencia = "911"; String correo = ""; String? fotoPath; bool cargando = true;
+  @override void initState() { super.initState(); _cargar(); }
+  Future<void> _cargar() async { final p = await SharedPreferences.getInstance(); setState(() { nombre = p.getString('nombre_usuario') ?? "Bienvenido"; emergencia = p.getString('numero_emergencia') ?? "911"; correo = p.getString('correo_usuario') ?? ""; fotoPath = p.getString('foto_perfil'); cargando = false; }); }
+  Future<void> _preguntarNombre() async { final ctx = navKey.currentContext; if (ctx == null) return; final ctrl = TextEditingController(text: nombre == "Bienvenido" ? "" : nombre,); String? nuevo = await showDialog<String>(context: ctx, builder: (d) => AlertDialog(title: const Text('Cambiar mi nombre'), content: TextField(controller: ctrl, autofocus: true, decoration: const InputDecoration(labelText: 'Tu nombre', border: OutlineInputBorder(),),), actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (ctrl.text.trim().isNotEmpty) { Navigator.pop(d, ctrl.text.trim()); } }, style: ElevatedButton.styleFrom(backgroundColor: uvidaGreen, foregroundColor: Colors.white,), child: const Text('Guardar'),),],),); if (nuevo != null && nuevo.isNotEmpty) { final p = await SharedPreferences.getInstance(); await p.setString('nombre_usuario', nuevo); setState(() => nombre = nuevo); } }
+  Future<void> _cambiarEmergencia() async { final ctx = navKey.currentContext; if (ctx == null) return; final ctrl = TextEditingController(text: emergencia); String? nuevo = await showDialog<String>(context: ctx, builder: (d) => AlertDialog(title: const Text('Número de Emergencia'), content: TextField(controller: ctrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Número', border: OutlineInputBorder(),),), actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar'),), ElevatedButton(onPressed: () => Navigator.pop(d, ctrl.text.trim()), child: const Text('Guardar'),),],),); if (nuevo != null && nuevo.isNotEmpty) { final p = await SharedPreferences.getInstance(); await p.setString('numero_emergencia', nuevo); setState(() => emergencia = nuevo); } }
+  Future<void> _cambiarCorreo() async { final ctx = navKey.currentContext; if (ctx == null) return; final tema = temaUvida(temaUvidaNotifier.value); final ctrl = TextEditingController(text: correo); String? n = await showDialog<String>(context: ctx, builder: (d) => AlertDialog( backgroundColor: tema.cardColor, title: const Text("Mi correo", style: TextStyle(color: Colors.white)), content: TextField(controller: ctrl, keyboardType: TextInputType.emailAddress, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: "Tu correo", labelStyle: TextStyle(color: Colors.white70), enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white54)), focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white)))), actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text("Cancelar", style: TextStyle(color: Colors.white))), ElevatedButton(onPressed: () => Navigator.pop(d, ctrl.text.trim()), child: const Text("Guardar"))])); if (n != null) { final p = await SharedPreferences.getInstance(); await p.setString("correo_usuario", n); setState(() => correo = n); } }
+  Future<void> _cambiarFoto() async { final ctx = navKey.currentContext; if (ctx == null) return; final opcion = await showModalBottomSheet<String>(context: ctx, builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [ListTile(leading: const Icon(Icons.camera_alt), title: const Text('Tomar foto con cámara'), onTap: () => Navigator.pop(c, 'camara'),), ListTile(leading: const Icon(Icons.photo_library), title: const Text('Elegir de galería'), onTap: () => Navigator.pop(c, 'galeria'),), if (fotoPath != null) ListTile(leading: const Icon(Icons.delete, color: Colors.red), title: const Text('Quitar foto', style: TextStyle(color: Colors.red),), onTap: () => Navigator.pop(c, 'quitar'),),],),),); if (opcion == 'quitar') { final p = await SharedPreferences.getInstance(); await p.remove('foto_perfil'); setState(() => fotoPath = null); return; } if (opcion == 'camara' || opcion == 'galeria') { final picker = ImagePicker(); final XFile? img = await picker.pickImage(source: opcion == 'camara' ? ImageSource.camera : ImageSource.gallery, imageQuality: 70,); if (img != null) { final p = await SharedPreferences.getInstance(); await p.setString('foto_perfil', img.path); setState(() => fotoPath = img.path); } } }
+  @override Widget build(BuildContext context) { if (cargando) { return const MaterialApp(home: Scaffold(body: Center(child: CircularProgressIndicator())),); } return ValueListenableBuilder<int>(valueListenable: temaUvidaNotifier, builder: (_, temaIdx, __) => MaterialApp(navigatorKey: navKey, debugShowCheckedModeBanner: false, locale: const Locale('es'), supportedLocales: const [Locale('es')], localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate], title: 'UVIDA', theme: temaUvida(temaIdx), home: MainScreen(nombre: nombre, emergencia: emergencia, correo: correo, onCambiarCorreo: _cambiarCorreo, fotoPath: fotoPath, onEditarNombre: _preguntarNombre, onCambiarEmergencia: _cambiarEmergencia, onCambiarFoto: _cambiarFoto,),),); }
 }
 
 // ================= PANTALLA PRINCIPAL =================
-
-class MainScreen extends StatefulWidget {
-  final String nombre;
-  final String emergencia;
-  final String? fotoPath;
-  final VoidCallback onEditarNombre;
-  final VoidCallback onCambiarEmergencia;
-  final VoidCallback onCambiarFoto;
-
-  const MainScreen({
-    super.key,
-    required this.nombre,
-    required this.emergencia,
-    required this.fotoPath,
-    required this.onEditarNombre,
-    required this.onCambiarEmergencia,
-    required this.onCambiarFoto,
-  });
-
-  @override
-  State<MainScreen> createState() => _MainScreenState();
-}
-
+class MainScreen extends StatefulWidget { final String nombre; final String emergencia; final String correo; final String? fotoPath; final VoidCallback onEditarNombre; final VoidCallback onCambiarEmergencia; final VoidCallback onCambiarFoto; final VoidCallback onCambiarCorreo; const MainScreen({super.key, required this.nombre, required this.emergencia, required this.correo, required this.fotoPath, required this.onEditarNombre, required this.onCambiarEmergencia, required this.onCambiarFoto, required this.onCambiarCorreo,}); @override State<MainScreen> createState() => _MainScreenState(); }
 class _MainScreenState extends State<MainScreen> {
-  int _index = 0;
-  final List<Glicemia> glicemias = [];
-  final List<Presion> presiones = [];
-  final List<Medicamento> medicamentos = [];
-  final List<Movimiento> movimientos = [];
-  final List<Compra> compras = [];
-  final List<Cita> citas = [];
-  List<bool> insulinaHoy = [false, false, false, false, false];
-  final ScrollController _scroll = ScrollController();
-
-  void _irA(int i) {
-    setState(() => _index = i);
+  int _index = 0; final List<Glicemia> glicemias = []; final List<Presion> presiones = []; final List<Medicamento> medicamentos = []; final List<Movimiento> movimientos = []; final List<Compra> compras = []; final List<Cita> citas = []; List<bool> insulinaHoy = [false, false, false, false, false]; final ScrollController _scroll = ScrollController(); void _irA(int i) { setState(() => _index = i); } double get saldo { double total = 0; for (var m in movimientos) { if (m.esIngreso) { total += m.monto; } else { total -= m.monto; } } return total; }
+  @override void initState() { super.initState(); _cargarTodo(); }
+  Future<void> _cargarTodo() async {
+    final p = await SharedPreferences.getInstance();
+    List<T> _dec<T>(String key, T Function(Map<String,dynamic>) f) { final s = p.getString(key); if (s == null || s.isEmpty) return []; try { final l = jsonDecode(s) as List; return l.map((e) => f(Map<String,dynamic>.from(e as Map))).toList(); } catch (_) { return []; } }
+    setState(() {
+      glicemias.clear(); glicemias.addAll(_dec('uvida_glicemias', Glicemia.fromJson));
+      presiones.clear(); presiones.addAll(_dec('uvida_presiones', Presion.fromJson));
+      medicamentos.clear(); medicamentos.addAll(_dec('uvida_medicamentos', Medicamento.fromJson));
+      movimientos.clear(); movimientos.addAll(_dec('uvida_movimientos', Movimiento.fromJson));
+      compras.clear(); compras.addAll(_dec('uvida_compras', Compra.fromJson));
+      citas.clear(); citas.addAll(_dec('uvida_citas', Cita.fromJson));
+      final ins = p.getString('uvida_insulina'); if (ins != null && ins.isNotEmpty) { try { final l = jsonDecode(ins) as List; if (l.length == 5) insulinaHoy = l.map((e) => e == true).toList(); } catch (_) {} }
+    });
   }
-
-  double get saldo {
-    double total = 0;
-    for (var m in movimientos) {
-      if (m.esIngreso) {
-        total += m.monto;
-      } else {
-        total -= m.monto;
-      }
-    }
-    return total;
+  Future<void> _guardarTodo() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString('uvida_glicemias', jsonEncode(glicemias.map((e) => e.toJson()).toList()));
+    await p.setString('uvida_presiones', jsonEncode(presiones.map((e) => e.toJson()).toList()));
+    await p.setString('uvida_medicamentos', jsonEncode(medicamentos.map((e) => e.toJson()).toList()));
+    await p.setString('uvida_movimientos', jsonEncode(movimientos.map((e) => e.toJson()).toList()));
+    await p.setString('uvida_compras', jsonEncode(compras.map((e) => e.toJson()).toList()));
+    await p.setString('uvida_citas', jsonEncode(citas.map((e) => e.toJson()).toList()));
+    await p.setString('uvida_insulina', jsonEncode(insulinaHoy));
   }
-
-  @override
-  Widget build(BuildContext context) {
+  void _cambiar(void Function() fn) { setState(fn); _guardarTodo(); }
+  @override Widget build(BuildContext context) {
     final pages = [
-      HomePage(
-        nombre: widget.nombre,
-        emergencia: widget.emergencia,
-        fotoPath: widget.fotoPath,
-        onEditarNombre: widget.onEditarNombre,
-        onCambiarFoto: widget.onCambiarFoto,
-        insulinaHoy: insulinaHoy,
-        onToggleInsulina: (i) {
-          setState(() => insulinaHoy[i] = !insulinaHoy[i]);
-        },
-        glicemias: glicemias,
-        saldo: saldo,
-        onGoSalud: () => _irA(1),
-        onGoMedicamentos: () => _irA(2),
-        onGoDinero: () => _irA(3),
-        onGoCompras: () => _irA(4),
-        onGoCitas: () => _irA(5),
-        scrollController: _scroll,
-      ),
-      SaludPage(
-        glicemias: glicemias,
-        presiones: presiones,
-        onAddGlicemia: (g) => setState(() => glicemias.insert(0, g)),
-        onAddPresion: (p) => setState(() => presiones.insert(0, p)),
-        onDeleteGlicemia: (i) => setState(() => glicemias.removeAt(i)),
-        onDeletePresion: (i) => setState(() => presiones.removeAt(i)),
-      ),
-      MedicamentosPage(
-        medicamentos: medicamentos,
-        onAdd: (m) => setState(() => medicamentos.add(m)),
-        onToggle: (i) =>
-            setState(() => medicamentos[i].tomado = !medicamentos[i].tomado),
-        onDelete: (i) => setState(() => medicamentos.removeAt(i)),
-      ),
-      DineroPage(
-        movimientos: movimientos,
-        saldo: saldo,
-        onAdd: (m) => setState(() => movimientos.insert(0, m)),
-        onDelete: (i) => setState(() => movimientos.removeAt(i)),
-      ),
-      ComprasPage(
-        compras: compras,
-        onAdd: (c) => setState(() => compras.add(c)),
-        onToggle: (i) =>
-            setState(() => compras[i].comprado = !compras[i].comprado),
-        onDelete: (i) => setState(() => compras.removeAt(i)),
-      ),
-      CitasPage(
-        citas: citas,
-        onAdd: (c) => setState(() => citas.add(c)),
-        onDelete: (i) => setState(() => citas.removeAt(i)),
-      ),
-      PerfilPage(
-        nombre: widget.nombre,
-        emergencia: widget.emergencia,
-        fotoPath: widget.fotoPath,
-        onEditarNombre: widget.onEditarNombre,
-        onCambiarEmergencia: widget.onCambiarEmergencia,
-        onCambiarFoto: widget.onCambiarFoto,
-      ),
+      HomePage(nombre: widget.nombre, emergencia: widget.emergencia, correo: widget.correo, onCambiarCorreo: widget.onCambiarCorreo, fotoPath: widget.fotoPath, onEditarNombre: widget.onEditarNombre, onCambiarFoto: widget.onCambiarFoto, insulinaHoy: insulinaHoy, onToggleInsulina: (i) { _cambiar(() => insulinaHoy[i] = !insulinaHoy[i]); }, glicemias: glicemias, saldo: saldo, onGoSalud: () => _irA(1), onGoMedicamentos: () => _irA(2), onGoDinero: () => _irA(3), onGoCompras: () => _irA(4), onGoCitas: () => _irA(5), scrollController: _scroll,),
+      SaludPage(glicemias: glicemias, presiones: presiones, onAddGlicemia: (g) => _cambiar(() => glicemias.insert(0, g)), onAddPresion: (p) => _cambiar(() => presiones.insert(0, p)), onDeleteGlicemia: (i) => _cambiar(() => glicemias.removeAt(i)), onDeletePresion: (i) => _cambiar(() => presiones.removeAt(i)), onEditGlicemia: (i,g) => _cambiar(() => glicemias[i]=g), onEditPresion: (i,p) => _cambiar(() => presiones[i]=p),),
+      MedicamentosPage(medicamentos: medicamentos, onAdd: (m) => _cambiar(() => medicamentos.add(m)), onToggle: (i) => _cambiar(() => medicamentos[i].tomado = !medicamentos[i].tomado), onDelete: (i) => _cambiar(() => medicamentos.removeAt(i)), onEdit: (i,m) => _cambiar(() => medicamentos[i]=m),),
+      DineroPage(movimientos: movimientos, saldo: saldo, onAdd: (m) => _cambiar(() => movimientos.insert(0, m)), onDelete: (i) => _cambiar(() => movimientos.removeAt(i)), onEdit: (i,m) => _cambiar(() => movimientos[i]=m),),
+      ComprasPage(compras: compras, onAdd: (c) => _cambiar(() => compras.add(c)), onToggle: (i) => _cambiar(() => compras[i].comprado = !compras[i].comprado), onDelete: (i) => _cambiar(() => compras.removeAt(i)), onEdit: (i,c) => _cambiar(() => compras[i]=c),),
+      CitasPage(citas: citas, onAdd: (c) => _cambiar(() => citas.add(c)), onDelete: (i) => _cambiar(() => citas.removeAt(i)), onEdit: (i,c) => _cambiar(() => citas[i]=c),),
+      PerfilPage(nombre: widget.nombre, emergencia: widget.emergencia, correo: widget.correo, onCambiarCorreo: widget.onCambiarCorreo, fotoPath: widget.fotoPath, onEditarNombre: widget.onEditarNombre, onCambiarEmergencia: widget.onCambiarEmergencia, onCambiarFoto: widget.onCambiarFoto,),
     ];
-
-    return Scaffold(
-      body: pages[_index],
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        backgroundColor: Colors.white,
-        indicatorColor: uvidaGreen.withOpacity(0.15),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Inicio',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.favorite_outline),
-            selectedIcon: Icon(Icons.favorite),
-            label: 'Salud',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.medication_outlined),
-            selectedIcon: Icon(Icons.medication),
-            label: 'Medicamentos',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.attach_money),
-            selectedIcon: Icon(Icons.attach_money),
-            label: 'Dinero',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.shopping_cart_outlined),
-            selectedIcon: Icon(Icons.shopping_cart),
-            label: 'Compras',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.calendar_today_outlined),
-            selectedIcon: Icon(Icons.calendar_today),
-            label: 'Citas',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
-            label: 'Perfil',
-          ),
-        ],
-      ),
-    );
+    return Scaffold(body: pages[_index], bottomNavigationBar: NavigationBar(selectedIndex: _index, onDestinationSelected: (i) => setState(() => _index = i), indicatorColor: uvidaGreen.withOpacity(0.15), destinations: const [NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Inicio',), NavigationDestination(icon: Icon(Icons.favorite_outline), selectedIcon: Icon(Icons.favorite), label: 'Salud',), NavigationDestination(icon: Icon(Icons.medication_outlined), selectedIcon: Icon(Icons.medication), label: 'Medicamentos',), NavigationDestination(icon: Icon(Icons.attach_money), selectedIcon: Icon(Icons.attach_money), label: 'Dinero',), NavigationDestination(icon: Icon(Icons.shopping_cart_outlined), selectedIcon: Icon(Icons.shopping_cart), label: 'Compras',), NavigationDestination(icon: Icon(Icons.calendar_today_outlined), selectedIcon: Icon(Icons.calendar_today), label: 'Citas',), NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Perfil',),],),);
   }
 }
 
-// ================= INICIO - NO SE TOCA, ESTABA BIEN =================
-
+// ================= INICIO =================
 class HomePage extends StatelessWidget {
-  final String nombre;
-  final String emergencia;
-  final String? fotoPath;
-  final VoidCallback onEditarNombre;
-  final VoidCallback onCambiarFoto;
-  final List<bool> insulinaHoy;
-  final Function(int) onToggleInsulina;
-  final List<Glicemia> glicemias;
-  final double saldo;
-  final VoidCallback onGoSalud;
-  final VoidCallback onGoMedicamentos;
-  final VoidCallback onGoDinero;
-  final VoidCallback onGoCompras;
-  final VoidCallback onGoCitas;
-  final ScrollController scrollController;
-
-  const HomePage({
-    super.key,
-    required this.nombre,
-    required this.emergencia,
-    required this.fotoPath,
-    required this.onEditarNombre,
-    required this.onCambiarFoto,
-    required this.insulinaHoy,
-    required this.onToggleInsulina,
-    required this.glicemias,
-    required this.saldo,
-    required this.onGoSalud,
-    required this.onGoMedicamentos,
-    required this.onGoDinero,
-    required this.onGoCompras,
-    required this.onGoCitas,
-    required this.scrollController,
-  });
-
-  Widget _avatar() {
-    if (fotoPath != null) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(26),
-        child: Image.file(
-          File(fotoPath!),
-          width: 52,
-          height: 52,
-          fit: BoxFit.cover,
-        ),
-      );
-    }
-    return Container(
-      width: 52,
-      height: 52,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(26),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(26),
-        child: Image.asset(
-          'assets/logo.png',
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) =>
-              const Icon(Icons.favorite, color: uvidaGreen),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    int puestas = insulinaHoy.where((e) => e).length;
-    final List<String> horas = [
-      '7:00 AM - Transparente',
-      '7:00 AM - Lechosa',
-      '1:00 PM - Transparente',
-      '7:00 PM - Transparente',
-      '7:00 PM - Lechosa',
-    ];
-    return SingleChildScrollView(
-      controller: scrollController,
-      child: Column(
-        children: [
-          GestureDetector(
-            onTap: onEditarNombre,
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(20, 50, 20, 24),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [uvidaGreen, uvidaBlue],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.only(
-                  bottomLeft: Radius.circular(28),
-                  bottomRight: Radius.circular(28),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      _avatar(),
-                      const SizedBox(width: 12),
-                      const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'UVIDA',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 26,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                          Text(
-                            'Unidad de Vida y Salud',
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const Spacer(),
-                      IconButton(
-                        onPressed: onEditarNombre,
-                        icon: const Icon(Icons.edit, color: Colors.white),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 22),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Hola, $nombre',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 28,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      const Icon(Icons.edit, color: Colors.white70, size: 20),
-                    ],
-                  ),
-                  const Text(
-                    'Toca aquí para editar tu nombre',
-                    style: TextStyle(color: Colors.white70, fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFD6E8D8),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Row(
-                    children: [
-                      Text(
-                        '₡${saldo.toStringAsFixed(0)}',
-                        style: const TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      const Text(
-                        'Saldo actual',
-                        style: TextStyle(color: Colors.grey),
-                      ),
-                      const Spacer(),
-                      ElevatedButton(
-                        onPressed: onGoDinero,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: uvidaGreen,
-                          foregroundColor: Colors.white,
-                        ),
-                        child: const Text('Ver Dinero'),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                _MenuCard(
-                  icon: Icons.bloodtype,
-                  color: Colors.blue,
-                  titulo: 'Insulina de Hoy',
-                  subtitulo: '$puestas de 5 puestas - Toca para ver abajo',
-                  onTap: () {
-                    scrollController.animateTo(
-                      scrollController.position.maxScrollExtent,
-                      duration: const Duration(milliseconds: 500),
-                      curve: Curves.easeOut,
-                    );
-                  },
-                ),
-                _MenuCard(
-                  icon: Icons.medication,
-                  color: Colors.green,
-                  titulo: 'Medicamentos',
-                  subtitulo: 'Toca para abrir',
-                  onTap: onGoMedicamentos,
-                ),
-                _MenuCard(
-                  icon: Icons.favorite,
-                  color: Colors.red,
-                  titulo: 'Mi Salud - Glicemia y Presión',
-                  subtitulo: glicemias.isEmpty
-                      ? 'Sin registros - Toca para agregar'
-                      : 'Glicemia: ${glicemias.first.valor} mg/dL',
-                  onTap: onGoSalud,
-                ),
-                _MenuCard(
-                  icon: Icons.attach_money,
-                  color: Colors.green,
-                  titulo: 'Dinero',
-                  subtitulo: 'Toca para abrir',
-                  onTap: onGoDinero,
-                ),
-                _MenuCard(
-                  icon: Icons.shopping_cart,
-                  color: Colors.orange,
-                  titulo: 'Compras',
-                  subtitulo: 'Toca para abrir',
-                  onTap: onGoCompras,
-                ),
-                _MenuCard(
-                  icon: Icons.calendar_today,
-                  color: Colors.purple,
-                  titulo: 'Citas',
-                  subtitulo: 'Toca para abrir',
-                  onTap: onGoCitas,
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.red.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.red.withOpacity(0.3)),
-                  ),
-                  child: Column(
-                    children: [
-                      const Text(
-                        '¿Emergencia?',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                          color: Colors.red,
-                        ),
-                      ),
-                      Text(
-                        'Llamar a Emergencias $emergencia',
-                        style: const TextStyle(color: Colors.grey),
-                      ),
-                      const SizedBox(height: 10),
-                      ElevatedButton.icon(
-                        onPressed: () =>
-                            launchUrl(Uri.parse('tel:$emergencia')),
-                        icon: const Icon(Icons.emergency),
-                        label: Text('LLAMAR $emergencia'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.red,
-                          foregroundColor: Colors.white,
-                          minimumSize: const Size(double.infinity, 48),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Insulina de hoy - toque para marcar',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                ...List.generate(
-                  5,
-                  (i) => Card(
-                    child: CheckboxListTile(
-                      title: Text(horas[i]),
-                      value: insulinaHoy[i],
-                      onChanged: (_) => onToggleInsulina(i),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  final String nombre; final String emergencia; final String correo; final String? fotoPath; final VoidCallback onEditarNombre; final VoidCallback onCambiarFoto; final VoidCallback onCambiarCorreo; final List<bool> insulinaHoy; final Function(int) onToggleInsulina; final List<Glicemia> glicemias; final double saldo; final VoidCallback onGoSalud; final VoidCallback onGoMedicamentos; final VoidCallback onGoDinero; final VoidCallback onGoCompras; final VoidCallback onGoCitas; final ScrollController scrollController;
+  const HomePage({super.key, required this.nombre, required this.emergencia, required this.correo, required this.fotoPath, required this.onEditarNombre, required this.onCambiarFoto, required this.onCambiarCorreo, required this.insulinaHoy, required this.onToggleInsulina, required this.glicemias, required this.saldo, required this.onGoSalud, required this.onGoMedicamentos, required this.onGoDinero, required this.onGoCompras, required this.onGoCitas, required this.scrollController,});
+  Widget _avatar() { if (fotoPath != null) { return ClipRRect(borderRadius: BorderRadius.circular(26), child: Image.file(File(fotoPath!), width: 52, height: 52, fit: BoxFit.cover,),); } return Container(width: 52, height: 52, decoration: BoxDecoration(color: temaUvida(temaUvidaNotifier.value).cardColor, borderRadius: BorderRadius.circular(26),), child: ClipRRect(borderRadius: BorderRadius.circular(26), child: Image.asset('assets/logo.png', fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.favorite, color: uvidaGreen),),),); }
+  @override Widget build(BuildContext context) { int puestas = insulinaHoy.where((e) => e).length; final List<String> horas = ['7:00 AM - Transparente','7:00 AM - Lechosa','1:00 PM - Transparente','7:00 PM - Transparente','7:00 PM - Lechosa',]; return SingleChildScrollView(controller: scrollController, child: Column(children: [ GestureDetector(onTap: onEditarNombre, child: Container(width: double.infinity, padding: const EdgeInsets.fromLTRB(20, 50, 20, 24), decoration: const BoxDecoration(gradient: LinearGradient(colors: [uvidaGreen, uvidaBlue], begin: Alignment.topLeft, end: Alignment.bottomRight,), borderRadius: BorderRadius.only(bottomLeft: Radius.circular(28), bottomRight: Radius.circular(28),),), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [ Row(children: [_avatar(), const SizedBox(width: 12), const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('UVIDA', style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900,),), Text('Unidad de Vida y Salud', style: TextStyle(color: Colors.white70, fontSize: 12,),),],), const Spacer(), IconButton(onPressed: onEditarNombre, icon: const Icon(Icons.edit, color: Colors.white),),],), const SizedBox(height: 22), Row(children: [Expanded(child: Text('Hola, $nombre', style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold,),),), const Icon(Icons.edit, color: Colors.white70, size: 20),],), const Text('Toca aquí para editar tu nombre', style: TextStyle(color: Colors.white70, fontSize: 12),), ],),),), Padding(padding: const EdgeInsets.all(16), child: Column(children: [ Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: temaUvida(temaUvidaNotifier.value).cardColor, borderRadius: BorderRadius.circular(16),), child: Row(children: [Text('₡${saldo.toStringAsFixed(0)}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold,),), const SizedBox(width: 8), const Text('Saldo actual', style: TextStyle(color: Colors.grey),), const Spacer(), ElevatedButton(onPressed: onGoDinero, style: ElevatedButton.styleFrom(backgroundColor: uvidaGreen, foregroundColor: Colors.white,), child: const Text('Ver Dinero'),),],),), const SizedBox(height: 12), _MenuCard(icon: Icons.bloodtype, color: Colors.blue, titulo: 'Insulina de Hoy', subtitulo: '$puestas de 5 puestas - Toca para ver abajo', onTap: () { scrollController.animateTo(scrollController.position.maxScrollExtent, duration: const Duration(milliseconds: 500), curve: Curves.easeOut,); },), _MenuCard(icon: Icons.medication, color: Colors.green, titulo: 'Medicamentos', subtitulo: 'Toca para abrir', onTap: onGoMedicamentos,), _MenuCard(icon: Icons.favorite, color: Colors.red, titulo: 'Mi Salud - Glicemia y Presión', subtitulo: glicemias.isEmpty ? 'Sin registros - Toca para agregar' : 'Glicemia: ${glicemias.first.valor} mg/dL', onTap: onGoSalud,), _MenuCard(icon: Icons.attach_money, color: Colors.green, titulo: 'Dinero', subtitulo: 'Toca para abrir', onTap: onGoDinero,), _MenuCard(icon: Icons.shopping_cart, color: Colors.orange, titulo: 'Compras', subtitulo: 'Toca para abrir', onTap: onGoCompras,), _MenuCard(icon: Icons.calendar_today, color: Colors.purple, titulo: 'Citas', subtitulo: 'Toca para abrir', onTap: onGoCitas,), const SizedBox(height: 12), Container(width: double.infinity, padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.red.withOpacity(0.1), borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.red.withOpacity(0.3)),), child: Column(children: [const Text('¿Emergencia?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.red,),), Text('Llamar a Emergencias $emergencia', style: const TextStyle(color: Colors.grey),), const SizedBox(height: 10), ElevatedButton.icon(onPressed: () => launchUrl(Uri.parse('tel:$emergencia')), icon: const Icon(Icons.emergency), label: Text('LLAMAR $emergencia'), style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white, minimumSize: const Size(double.infinity, 48),),),],),), const SizedBox(height: 16), const Text('Insulina de hoy - toque para marcar', style: TextStyle(fontWeight: FontWeight.bold),), const SizedBox(height: 8), ...List.generate(5, (i) => Card(child: CheckboxListTile(title: Text(horas[i]), value: insulinaHoy[i], onChanged: (_) => onToggleInsulina(i),),),), ],),), ],),); }
 }
-
-class _MenuCard extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-  final String titulo;
-  final String subtitulo;
-  final VoidCallback onTap;
-  const _MenuCard({
-    required this.icon,
-    required this.color,
-    required this.titulo,
-    required this.subtitulo,
-    required this.onTap,
-  });
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        leading: CircleAvatar(
-          backgroundColor: color.withOpacity(0.15),
-          child: Icon(icon, color: color),
-        ),
-        title: Text(
-          titulo,
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-        subtitle: Text(subtitulo),
-        trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-        onTap: onTap,
-      ),
-    );
-  }
-}
+class _MenuCard extends StatelessWidget { final IconData icon; final Color color; final String titulo; final String subtitulo; final VoidCallback onTap; const _MenuCard({required this.icon, required this.color, required this.titulo, required this.subtitulo, required this.onTap,}); @override Widget build(BuildContext context) { return Card(color: temaUvida(temaUvidaNotifier.value).cardColor, margin: const EdgeInsets.only(bottom: 8), child: ListTile(leading: CircleAvatar(backgroundColor: color.withOpacity(0.15), child: Icon(icon, color: color),), title: Text(titulo, style: const TextStyle(fontWeight: FontWeight.bold),), subtitle: Text(subtitulo), trailing: const Icon(Icons.arrow_forward_ios, size: 14), onTap: onTap,),); } }
 
 // ================= SALUD =================
-
-class SaludPage extends StatefulWidget {
-  final List<Glicemia> glicemias;
-  final List<Presion> presiones;
-  final Function(Glicemia) onAddGlicemia;
-  final Function(Presion) onAddPresion;
-  final Function(int) onDeleteGlicemia;
-  final Function(int) onDeletePresion;
-  const SaludPage({
-    super.key,
-    required this.glicemias,
-    required this.presiones,
-    required this.onAddGlicemia,
-    required this.onAddPresion,
-    required this.onDeleteGlicemia,
-    required this.onDeletePresion,
-  });
-  @override
-  State<SaludPage> createState() => _SaludPageState();
+class SaludPage extends StatefulWidget { final List<Glicemia> glicemias; final List<Presion> presiones; final Function(Glicemia) onAddGlicemia; final Function(Presion) onAddPresion; final Function(int) onDeleteGlicemia; final Function(int) onDeletePresion; final Function(int, Glicemia) onEditGlicemia; final Function(int, Presion) onEditPresion; const SaludPage({super.key, required this.glicemias, required this.presiones, required this.onAddGlicemia, required this.onAddPresion, required this.onDeleteGlicemia, required this.onDeletePresion, required this.onEditGlicemia, required this.onEditPresion,}); @override State<SaludPage> createState() => _SaludPageState(); }
+class _SaludPageState extends State<SaludPage> with SingleTickerProviderStateMixin {
+  late TabController _tab; @override void initState() { super.initState(); _tab = TabController(length: 2, vsync: this); } @override void dispose() { _tab.dispose(); super.dispose(); }
+  String estadoGlicemia(int v) { if (v < 70) return 'BAJA'; if (v <= 140) return 'NORMAL'; if (v <= 180) return 'ALTA'; return 'MUY ALTA'; } Color colorGlicemia(int v) { if (v < 70) return Colors.blue; if (v <= 140) return Colors.green; if (v <= 180) return Colors.orange; return Colors.red; } String estadoPresion(int a, int b) { if (a < 120 && b < 80) return 'NORMAL'; if (a < 130 && b < 85) return 'NORMAL ALTA'; if (a < 140 && b < 90) return 'ALTA'; return 'MUY ALTA'; } Color colorPresion(int a, int b) { if (a < 120 && b < 80) return Colors.green; if (a < 130 && b < 85) return Colors.teal; if (a < 140 && b < 90) return Colors.orange; return Colors.red; }
+  void _addGlicemia() { final valorC = TextEditingController(); String momento = 'Antes de comer'; showDialog(context: context, builder: (_) => AlertDialog(title: const Text('Nueva Glicemia'), content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: valorC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Valor mg/dL Ej: 110', border: OutlineInputBorder(),),), const SizedBox(height: 12), DropdownButtonFormField<String>(value: momento, items: const [DropdownMenuItem(value: 'Antes de comer', child: Text('Antes de comer'),), DropdownMenuItem(value: 'Después de comer', child: Text('Después de comer'),), DropdownMenuItem(value: 'En ayunas', child: Text('En ayunas'),), DropdownMenuItem(value: 'Antes de dormir', child: Text('Antes de dormir'),),], onChanged: (v) => momento = v ?? momento, decoration: const InputDecoration(border: OutlineInputBorder()),),],), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (valorC.text.isNotEmpty) { widget.onAddGlicemia(Glicemia(fecha: '${DateTime.now().day}/${DateTime.now().month}/${DateTime.now().year}', hora: TimeOfDay.now().format(context), valor: int.tryParse(valorC.text) ?? 0, momento: momento,)); Navigator.pop(context); } }, child: const Text('Guardar'),),],),); }
+  void _editGlicemia(int i) { final g = widget.glicemias[i]; final valorC = TextEditingController(text: '${g.valor}'); String momento = g.momento; showDialog(context: context, builder: (_) => AlertDialog(title: const Text('Editar Glicemia'), content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: valorC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Valor mg/dL', border: OutlineInputBorder(),),), const SizedBox(height: 12), DropdownButtonFormField<String>(value: momento, items: const [DropdownMenuItem(value: 'Antes de comer', child: Text('Antes de comer'),), DropdownMenuItem(value: 'Después de comer', child: Text('Después de comer'),), DropdownMenuItem(value: 'En ayunas', child: Text('En ayunas'),), DropdownMenuItem(value: 'Antes de dormir', child: Text('Antes de dormir'),),], onChanged: (v) => momento = v ?? momento, decoration: const InputDecoration(border: OutlineInputBorder()),),],), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (valorC.text.isNotEmpty) { widget.onEditGlicemia(i, Glicemia(fecha: g.fecha, hora: g.hora, valor: int.tryParse(valorC.text) ?? g.valor, momento: momento)); Navigator.pop(context); } }, child: const Text('Guardar cambios'),),],),); }
+  void _addPresion() { final altaC = TextEditingController(); final bajaC = TextEditingController(); final pulsoC = TextEditingController(); showDialog(context: context, builder: (_) => AlertDialog(title: const Text('Nueva Presión Arterial'), content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: altaC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Alta (Ej: 120)', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: bajaC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Baja (Ej: 80)', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: pulsoC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Pulso (Ej: 72)', border: OutlineInputBorder(),),),],), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (altaC.text.isNotEmpty && bajaC.text.isNotEmpty) { widget.onAddPresion(Presion(fecha: '${DateTime.now().day}/${DateTime.now().month}/${DateTime.now().year}', hora: TimeOfDay.now().format(context), alta: int.tryParse(altaC.text) ?? 0, baja: int.tryParse(bajaC.text) ?? 0, pulso: int.tryParse(pulsoC.text) ?? 0,)); Navigator.pop(context); } }, child: const Text('Guardar'),),],),); }
+  void _editPresion(int i) { final p = widget.presiones[i]; final altaC = TextEditingController(text: '${p.alta}'); final bajaC = TextEditingController(text: '${p.baja}'); final pulsoC = TextEditingController(text: '${p.pulso}'); showDialog(context: context, builder: (_) => AlertDialog(title: const Text('Editar Presión'), content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: altaC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Alta', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: bajaC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Baja', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: pulsoC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Pulso', border: OutlineInputBorder(),),),],), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { widget.onEditPresion(i, Presion(fecha: p.fecha, hora: p.hora, alta: int.tryParse(altaC.text) ?? p.alta, baja: int.tryParse(bajaC.text) ?? p.baja, pulso: int.tryParse(pulsoC.text) ?? p.pulso)); Navigator.pop(context); }, child: const Text('Guardar cambios'),),],),); }
+  @override Widget build(BuildContext context) { return Scaffold(appBar: AppBar(title: const Text('Mi Salud'), bottom: TabBar(controller: _tab, labelColor: uvidaGreen, tabs: const [Tab(icon: Icon(Icons.bloodtype), text: 'Glicemia'), Tab(icon: Icon(Icons.monitor_heart), text: 'Presión'),],),), body: TabBarView(controller: _tab, children: [ Column(children: [ Container(margin: const EdgeInsets.all(16), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: temaUvida(temaUvidaNotifier.value).cardColor, borderRadius: BorderRadius.circular(16),), child: Row(children: [const Icon(Icons.bloodtype, color: Colors.orange, size: 40), const SizedBox(width: 12), Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Última Glicemia', style: TextStyle(color: Colors.grey),), Text(widget.glicemias.isEmpty ? '--' : '${widget.glicemias.first.valor} mg/dL', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold,),),],), const Spacer(), ElevatedButton.icon(onPressed: _addGlicemia, icon: const Icon(Icons.add), label: const Text('Agregar'), style: ElevatedButton.styleFrom(backgroundColor: uvidaGreen, foregroundColor: Colors.white,),),],),), Expanded(child: widget.glicemias.isEmpty ? const Center(child: Text('No hay registros todavía.')) : ListView.builder(itemCount: widget.glicemias.length, itemBuilder: (c, i) { final g = widget.glicemias[i]; final col = colorGlicemia(g.valor); return Card(margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6,), child: ListTile(leading: CircleAvatar(backgroundColor: col.withOpacity(0.15), child: Icon(Icons.bloodtype, color: col),), title: Text('${g.valor} mg/dL - ${estadoGlicemia(g.valor)}', style: TextStyle(fontWeight: FontWeight.bold, color: col,),), subtitle: Text('${g.fecha}  ${g.hora}  •  ${g.momento}'), trailing: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(icon: const Icon(Icons.edit, color: Colors.blue), onPressed: () => _editGlicemia(i),), IconButton(icon: const Icon(Icons.delete_outline, color: Colors.grey,), onPressed: () => widget.onDeleteGlicemia(i),),],),),); },),), ],), Column(children: [ Container(margin: const EdgeInsets.all(16), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: temaUvida(temaUvidaNotifier.value).cardColor, borderRadius: BorderRadius.circular(16),), child: Row(children: [const Icon(Icons.monitor_heart, color: Colors.red, size: 40), const SizedBox(width: 12), Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Última Presión', style: TextStyle(color: Colors.grey),), Text(widget.presiones.isEmpty ? '--' : '${widget.presiones.first.alta}/${widget.presiones.first.baja}', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold,),),],), const Spacer(), ElevatedButton.icon(onPressed: _addPresion, icon: const Icon(Icons.add), label: const Text('Agregar'), style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white,),),],),), Expanded(child: widget.presiones.isEmpty ? const Center(child: Text('No hay registros todavía.')) : ListView.builder(itemCount: widget.presiones.length, itemBuilder: (c, i) { final p = widget.presiones[i]; final col = colorPresion(p.alta, p.baja); return Card(margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6,), child: ListTile(leading: CircleAvatar(backgroundColor: col.withOpacity(0.15), child: Icon(Icons.monitor_heart, color: col),), title: Text('${p.alta}/${p.baja}  •  Pulso ${p.pulso}  - ${estadoPresion(p.alta, p.baja)}', style: TextStyle(fontWeight: FontWeight.bold, color: col,),), subtitle: Text('${p.fecha}  ${p.hora}'), trailing: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(icon: const Icon(Icons.edit, color: Colors.blue), onPressed: () => _editPresion(i),), IconButton(icon: const Icon(Icons.delete_outline, color: Colors.grey,), onPressed: () => widget.onDeletePresion(i),),],),),); },),), ],), ],),); }
 }
 
-class _SaludPageState extends State<SaludPage>
-    with SingleTickerProviderStateMixin {
-  late TabController _tab;
-  @override
-  void initState() {
-    super.initState();
-    _tab = TabController(length: 2, vsync: this);
-  }
-
-  @override
-  void dispose() {
-    _tab.dispose();
-    super.dispose();
-  }
-
-  String estadoGlicemia(int v) {
-    if (v < 70) return 'BAJA';
-    if (v <= 140) return 'NORMAL';
-    if (v <= 180) return 'ALTA';
-    return 'MUY ALTA';
-  }
-
-  Color colorGlicemia(int v) {
-    if (v < 70) return Colors.blue;
-    if (v <= 140) return Colors.green;
-    if (v <= 180) return Colors.orange;
-    return Colors.red;
-  }
-
-  String estadoPresion(int a, int b) {
-    if (a < 120 && b < 80) return 'NORMAL';
-    if (a < 130 && b < 85) return 'NORMAL ALTA';
-    if (a < 140 && b < 90) return 'ALTA';
-    return 'MUY ALTA';
-  }
-
-  Color colorPresion(int a, int b) {
-    if (a < 120 && b < 80) return Colors.green;
-    if (a < 130 && b < 85) return Colors.teal;
-    if (a < 140 && b < 90) return Colors.orange;
-    return Colors.red;
-  }
-
-  void _addGlicemia() {
-    final valorC = TextEditingController();
-    String momento = 'Antes de comer';
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Nueva Glicemia'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: valorC,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Valor mg/dL Ej: 110',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              value: momento,
-              items: const [
-                DropdownMenuItem(
-                  value: 'Antes de comer',
-                  child: Text('Antes de comer'),
-                ),
-                DropdownMenuItem(
-                  value: 'Después de comer',
-                  child: Text('Después de comer'),
-                ),
-                DropdownMenuItem(
-                  value: 'En ayunas',
-                  child: Text('En ayunas'),
-                ),
-                DropdownMenuItem(
-                  value: 'Antes de dormir',
-                  child: Text('Antes de dormir'),
-                ),
-              ],
-              onChanged: (v) => momento = v ?? momento,
-              decoration: const InputDecoration(border: OutlineInputBorder()),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              if (valorC.text.isNotEmpty) {
-                widget.onAddGlicemia(
-                  Glicemia(
-                    fecha:
-                        '${DateTime.now().day}/${DateTime.now().month}/${DateTime.now().year}',
-                    hora: TimeOfDay.now().format(context),
-                    valor: int.tryParse(valorC.text) ?? 0,
-                    momento: momento,
-                  ),
-                );
-                Navigator.pop(context);
-              }
-            },
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _addPresion() {
-    final altaC = TextEditingController();
-    final bajaC = TextEditingController();
-    final pulsoC = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Nueva Presión Arterial'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: altaC,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Alta (Ej: 120)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: bajaC,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Baja (Ej: 80)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: pulsoC,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Pulso (Ej: 72)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              if (altaC.text.isNotEmpty && bajaC.text.isNotEmpty) {
-                widget.onAddPresion(
-                  Presion(
-                    fecha:
-                        '${DateTime.now().day}/${DateTime.now().month}/${DateTime.now().year}',
-                    hora: TimeOfDay.now().format(context),
-                    alta: int.tryParse(altaC.text) ?? 0,
-                    baja: int.tryParse(bajaC.text) ?? 0,
-                    pulso: int.tryParse(pulsoC.text) ?? 0,
-                  ),
-                );
-                Navigator.pop(context);
-              }
-            },
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Mi Salud'),
-        backgroundColor: Colors.white,
-        bottom: TabBar(
-          controller: _tab,
-          labelColor: uvidaGreen,
-          tabs: const [
-            Tab(icon: Icon(Icons.bloodtype), text: 'Glicemia'),
-            Tab(icon: Icon(Icons.monitor_heart), text: 'Presión'),
-          ],
-        ),
-      ),
-      body: TabBarView(
-        controller: _tab,
-        children: [
-          Column(
-            children: [
-              Container(
-                margin: const EdgeInsets.all(16),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.bloodtype, color: Colors.orange, size: 40),
-                    const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Última Glicemia',
-                          style: TextStyle(color: Colors.grey),
-                        ),
-                        Text(
-                          widget.glicemias.isEmpty
-                              ? '--'
-                              : '${widget.glicemias.first.valor} mg/dL',
-                          style: const TextStyle(
-                            fontSize: 26,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const Spacer(),
-                    ElevatedButton.icon(
-                      onPressed: _addGlicemia,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Agregar'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: uvidaGreen,
-                        foregroundColor: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: widget.glicemias.isEmpty
-                    ? const Center(child: Text('No hay registros todavía.'))
-                    : ListView.builder(
-                        itemCount: widget.glicemias.length,
-                        itemBuilder: (c, i) {
-                          final g = widget.glicemias[i];
-                          final col = colorGlicemia(g.valor);
-                          return Card(
-                            margin: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 6,
-                            ),
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor: col.withOpacity(0.15),
-                                child: Icon(Icons.bloodtype, color: col),
-                              ),
-                              title: Text(
-                                '${g.valor} mg/dL - ${estadoGlicemia(g.valor)}',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: col,
-                                ),
-                              ),
-                              subtitle: Text(
-                                '${g.fecha}  ${g.hora}  •  ${g.momento}',
-                              ),
-                              trailing: IconButton(
-                                icon: const Icon(
-                                  Icons.delete_outline,
-                                  color: Colors.grey,
-                                ),
-                                onPressed: () => widget.onDeleteGlicemia(i),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-              ),
-            ],
-          ),
-          Column(
-            children: [
-              Container(
-                margin: const EdgeInsets.all(16),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.monitor_heart,
-                      color: Colors.red,
-                      size: 40,
-                    ),
-                    const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Última Presión',
-                          style: TextStyle(color: Colors.grey),
-                        ),
-                        Text(
-                          widget.presiones.isEmpty
-                              ? '--'
-                              : '${widget.presiones.first.alta}/${widget.presiones.first.baja}',
-                          style: const TextStyle(
-                            fontSize: 26,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const Spacer(),
-                    ElevatedButton.icon(
-                      onPressed: _addPresion,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Agregar'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.red,
-                        foregroundColor: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: widget.presiones.isEmpty
-                    ? const Center(child: Text('No hay registros todavía.'))
-                    : ListView.builder(
-                        itemCount: widget.presiones.length,
-                        itemBuilder: (c, i) {
-                          final p = widget.presiones[i];
-                          final col = colorPresion(p.alta, p.baja);
-                          return Card(
-                            margin: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 6,
-                            ),
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor: col.withOpacity(0.15),
-                                child: Icon(Icons.monitor_heart, color: col),
-                              ),
-                              title: Text(
-                                '${p.alta}/${p.baja}  •  Pulso ${p.pulso}  - ${estadoPresion(p.alta, p.baja)}',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: col,
-                                ),
-                              ),
-                              subtitle: Text('${p.fecha}  ${p.hora}'),
-                              trailing: IconButton(
-                                icon: const Icon(
-                                  Icons.delete_outline,
-                                  color: Colors.grey,
-                                ),
-                                onPressed: () => widget.onDeletePresion(i),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ================= MEDICAMENTOS - CORREGIDO CON ESCANEAR =================
-
-class MedicamentosPage extends StatelessWidget {
-  final List<Medicamento> medicamentos;
-  final Function(Medicamento) onAdd;
-  final Function(int) onToggle;
-  final Function(int) onDelete;
-  const MedicamentosPage({
-    super.key,
-    required this.medicamentos,
-    required this.onAdd,
-    required this.onToggle,
-    required this.onDelete,
-  });
-
-  Future<void> _escanear(BuildContext context) async {
-    final codigo = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => const ScanPage(titulo: 'Escanear Medicamento'),
-      ),
-    );
-    if (codigo == null || codigo.isEmpty) return;
-    if (!context.mounted) return;
-    final n = TextEditingController(text: 'Medicamento $codigo');
-    final d = TextEditingController();
-    final h = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Medicamento Escaneado'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Código: $codigo', style: const TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 12),
-            TextField(
-              controller: n,
-              decoration: const InputDecoration(
-                labelText: 'Nombre del medicamento',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: d,
-              decoration: const InputDecoration(
-                labelText: 'Dosis Ej: 500mg',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: h,
-              decoration: const InputDecoration(
-                labelText: 'Hora Ej: 7:00 AM',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              if (n.text.isNotEmpty) {
-                onAdd(
-                  Medicamento(
-                    nombre: n.text,
-                    dosis: d.text,
-                    hora: h.text,
-                    codigo: codigo,
-                  ),
-                );
-                Navigator.pop(context);
-              }
-            },
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _agregarManual(BuildContext context) {
-    final n = TextEditingController();
-    final d = TextEditingController();
-    final h = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Nuevo Medicamento'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: n,
-              decoration: const InputDecoration(
-                labelText: 'Nombre Ej: Metformina',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: d,
-              decoration: const InputDecoration(
-                labelText: 'Dosis Ej: 500mg',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: h,
-              decoration: const InputDecoration(
-                labelText: 'Hora Ej: 7:00 AM',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              if (n.text.isNotEmpty) {
-                onAdd(Medicamento(nombre: n.text, dosis: d.text, hora: h.text));
-                Navigator.pop(context);
-              }
-            },
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Medicamentos'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.qr_code_scanner),
-            tooltip: 'Escanear medicamento',
-            onPressed: () => _escanear(context),
-          ),
-        ],
-      ),
-      floatingActionButton: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          FloatingActionButton(
-            heroTag: 'scan_med',
-            onPressed: () => _escanear(context),
-            backgroundColor: Colors.blue,
-            foregroundColor: Colors.white,
-            tooltip: 'Escanear producto',
-            child: const Icon(Icons.qr_code_scanner),
-          ),
-          const SizedBox(height: 10),
-          FloatingActionButton(
-            heroTag: 'add_med',
-            onPressed: () => _agregarManual(context),
-            backgroundColor: uvidaGreen,
-            foregroundColor: Colors.white,
-            child: const Icon(Icons.add),
-          ),
-        ],
-      ),
-      body: medicamentos.isEmpty
-          ? const Center(
-              child: Padding(
-                padding: EdgeInsets.all(20),
-                child: Text(
-                  'Sin medicamentos.\nToque + para agregar o el botón azul para ESCANEAR.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 16),
-                ),
-              ),
-            )
-          : ListView.builder(
-              itemCount: medicamentos.length,
-              itemBuilder: (c, i) {
-                final m = medicamentos[i];
-                return Card(
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 6,
-                  ),
-                  child: ListTile(
-                    leading: Checkbox(
-                      value: m.tomado,
-                      onChanged: (_) => onToggle(i),
-                    ),
-                    title: Text(
-                      m.nombre,
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        decoration: m.tomado
-                            ? TextDecoration.lineThrough
-                            : null,
-                      ),
-                    ),
-                    subtitle: Text(
-                      '${m.dosis} • ${m.hora} • ${m.tomado ? "Tomado ✓" : "Pendiente"}${m.codigo.isNotEmpty ? "\nCódigo: ${m.codigo}" : ""}',
-                    ),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () => onDelete(i),
-                    ),
-                  ),
-                );
-              },
-            ),
-    );
-  }
+// ================= MEDICAMENTOS =================
+class MedicamentosPage extends StatelessWidget { final List<Medicamento> medicamentos; final Function(Medicamento) onAdd; final Function(int) onToggle; final Function(int) onDelete; final Function(int, Medicamento) onEdit; const MedicamentosPage({super.key, required this.medicamentos, required this.onAdd, required this.onToggle, required this.onDelete, required this.onEdit,});
+  Future<void> _escanear(BuildContext context) async { final codigo = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const ScanPage(titulo: 'Escanear Medicamento'),),); if (codigo == null || codigo.isEmpty) return; if (!context.mounted) return; final n = TextEditingController(text: 'Medicamento $codigo'); final d = TextEditingController(); final h = TextEditingController(); showDialog(context: context, builder: (_) => AlertDialog(title: const Text('Medicamento Escaneado'), content: Column(mainAxisSize: MainAxisSize.min, children: [Text('Código: $codigo', style: const TextStyle(fontWeight: FontWeight.bold)), const SizedBox(height: 12), TextField(controller: n, decoration: const InputDecoration(labelText: 'Nombre del medicamento', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: d, decoration: const InputDecoration(labelText: 'Dosis Ej: 500mg', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: h, decoration: const InputDecoration(labelText: 'Hora Ej: 7:00 AM', border: OutlineInputBorder(),),),],), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (n.text.isNotEmpty) { onAdd(Medicamento(nombre: n.text, dosis: d.text, hora: h.text, codigo: codigo,)); Navigator.pop(context); } }, child: const Text('Guardar'),),],),); }
+  void _agregarManual(BuildContext context) { final n = TextEditingController(); final d = TextEditingController(); final h = TextEditingController(); showDialog(context: context, builder: (_) => AlertDialog(title: const Text('Nuevo Medicamento'), content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: n, decoration: const InputDecoration(labelText: 'Nombre Ej: Metformina', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: d, decoration: const InputDecoration(labelText: 'Dosis Ej: 500mg', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: h, decoration: const InputDecoration(labelText: 'Hora Ej: 7:00 AM', border: OutlineInputBorder(),),),],), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (n.text.isNotEmpty) { onAdd(Medicamento(nombre: n.text, dosis: d.text, hora: h.text)); Navigator.pop(context); } }, child: const Text('Guardar'),),],),); }
+  void _editar(BuildContext context, int i) { final m = medicamentos[i]; final n = TextEditingController(text: m.nombre); final d = TextEditingController(text: m.dosis); final h = TextEditingController(text: m.hora); showDialog(context: context, builder: (_) => AlertDialog(title: const Text('Editar Medicamento'), content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: n, decoration: const InputDecoration(labelText: 'Nombre', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: d, decoration: const InputDecoration(labelText: 'Dosis', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: h, decoration: const InputDecoration(labelText: 'Hora', border: OutlineInputBorder(),),),],), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (n.text.isNotEmpty) { onEdit(i, Medicamento(nombre: n.text, dosis: d.text, hora: h.text, codigo: m.codigo, tomado: m.tomado)); Navigator.pop(context); } }, child: const Text('Guardar cambios'),),],),); }
+  @override Widget build(BuildContext context) { return Scaffold(appBar: AppBar(title: const Text('Medicamentos'), actions: [IconButton(icon: const Icon(Icons.qr_code_scanner), tooltip: 'Escanear medicamento', onPressed: () => _escanear(context),),],), floatingActionButton: Column(mainAxisSize: MainAxisSize.min, children: [FloatingActionButton(heroTag: 'scan_med', onPressed: () => _escanear(context), backgroundColor: Colors.blue, foregroundColor: Colors.white, tooltip: 'Escanear producto', child: const Icon(Icons.qr_code_scanner),), const SizedBox(height: 10), FloatingActionButton(heroTag: 'add_med', onPressed: () => _agregarManual(context), backgroundColor: uvidaGreen, foregroundColor: Colors.white, child: const Icon(Icons.add),),],), body: medicamentos.isEmpty ? const Center(child: Padding(padding: EdgeInsets.all(20), child: Text('Sin medicamentos.\nToque + para agregar o el botón azul para ESCANEAR.', textAlign: TextAlign.center, style: TextStyle(fontSize: 16),),),) : ListView.builder(itemCount: medicamentos.length, itemBuilder: (c, i) { final m = medicamentos[i]; return Card(margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6,), child: ListTile(leading: Checkbox(value: m.tomado, onChanged: (_) => onToggle(i),), title: Text(m.nombre, style: TextStyle(fontWeight: FontWeight.bold, decoration: m.tomado ? TextDecoration.lineThrough : null,),), subtitle: Text('${m.dosis} • ${m.hora} • ${m.tomado ? "Tomado ✓" : "Pendiente"}${m.codigo.isNotEmpty ? "\nCódigo: ${m.codigo}" : ""}'), trailing: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(icon: const Icon(Icons.edit, color: Colors.blue), onPressed: () => _editar(context, i),), IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => onDelete(i),),],),),); },),); }
 }
 
 // ================= DINERO =================
-
-class DineroPage extends StatelessWidget {
-  final List<Movimiento> movimientos;
-  final double saldo;
-  final Function(Movimiento) onAdd;
-  final Function(int) onDelete;
-  const DineroPage({
-    super.key,
-    required this.movimientos,
-    required this.saldo,
-    required this.onAdd,
-    required this.onDelete,
-  });
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Dinero')),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          final c = TextEditingController();
-          final m = TextEditingController();
-          bool ingreso = true;
-          showDialog(
-            context: context,
-            builder: (_) => StatefulBuilder(
-              builder: (ctx, setS) => AlertDialog(
-                title: const Text('Nuevo Movimiento'),
-                content: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: ChoiceChip(
-                            label: const Text('Ingreso'),
-                            selected: ingreso,
-                            onSelected: (_) => setS(() => ingreso = true),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: ChoiceChip(
-                            label: const Text('Gasto'),
-                            selected: !ingreso,
-                            onSelected: (_) => setS(() => ingreso = false),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: c,
-                      decoration: const InputDecoration(
-                        labelText: 'Concepto Ej: Pensión',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: m,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Monto ₡ Ej: 50000',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ],
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Cancelar'),
-                  ),
-                  ElevatedButton(
-                    onPressed: () {
-                      if (c.text.isNotEmpty && m.text.isNotEmpty) {
-                        onAdd(
-                          Movimiento(
-                            concepto: c.text,
-                            monto: double.tryParse(m.text) ?? 0,
-                            esIngreso: ingreso,
-                            fecha:
-                                '${DateTime.now().day}/${DateTime.now().month}',
-                          ),
-                        );
-                        Navigator.pop(context);
-                      }
-                    },
-                    child: const Text('Guardar'),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-        backgroundColor: uvidaGreen,
-        foregroundColor: Colors.white,
-        child: const Icon(Icons.add),
-      ),
-      body: Column(
-        children: [
-          Container(
-            margin: const EdgeInsets.all(16),
-            padding: const EdgeInsets.all(20),
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: uvidaGreen,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Column(
-              children: [
-                const Text(
-                  'Saldo Actual',
-                  style: TextStyle(color: Colors.white70),
-                ),
-                Text(
-                  '₡${saldo.toStringAsFixed(0)}',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 32,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: movimientos.isEmpty
-                ? const Center(
-                    child: Text(
-                      'Sin movimientos.\nToque + para agregar ingreso o gasto.',
-                      textAlign: TextAlign.center,
-                    ),
-                  )
-                : ListView.builder(
-                    itemCount: movimientos.length,
-                    itemBuilder: (c, i) {
-                      final mv = movimientos[i];
-                      return Card(
-                        margin: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 4,
-                        ),
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: mv.esIngreso
-                                ? Colors.green.withOpacity(0.15)
-                                : Colors.red.withOpacity(0.15),
-                            child: Icon(
-                              mv.esIngreso
-                                  ? Icons.arrow_upward
-                                  : Icons.arrow_downward,
-                              color: mv.esIngreso ? Colors.green : Colors.red,
-                            ),
-                          ),
-                          title: Text(
-                            mv.concepto,
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          subtitle: Text(mv.fecha),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                '${mv.esIngreso ? "+" : "-"}₡${mv.monto.toStringAsFixed(0)}',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: mv.esIngreso
-                                      ? Colors.green
-                                      : Colors.red,
-                                ),
-                              ),
-                              IconButton(
-                                icon: const Icon(
-                                  Icons.delete_outline,
-                                  size: 20,
-                                ),
-                                onPressed: () => onDelete(i),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
+class DineroPage extends StatelessWidget { final List<Movimiento> movimientos; final double saldo; final Function(Movimiento) onAdd; final Function(int) onDelete; final Function(int, Movimiento) onEdit; const DineroPage({super.key, required this.movimientos, required this.saldo, required this.onAdd, required this.onDelete, required this.onEdit,});
+  void _editar(BuildContext context, int i) { final mv = movimientos[i]; final c = TextEditingController(text: mv.concepto); final m = TextEditingController(text: mv.monto.toStringAsFixed(0)); bool ingreso = mv.esIngreso; showDialog(context: context, builder: (_) => StatefulBuilder(builder: (ctx, setS) => AlertDialog(title: const Text('Editar Movimiento'), content: Column(mainAxisSize: MainAxisSize.min, children: [Row(children: [Expanded(child: ChoiceChip(label: const Text('Ingreso'), selected: ingreso, onSelected: (_) => setS(() => ingreso = true),),), const SizedBox(width: 8), Expanded(child: ChoiceChip(label: const Text('Gasto'), selected: !ingreso, onSelected: (_) => setS(() => ingreso = false),),),],), const SizedBox(height: 12), TextField(controller: c, decoration: const InputDecoration(labelText: 'Concepto', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: m, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Monto ₡', border: OutlineInputBorder(),),),],), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (c.text.isNotEmpty && m.text.isNotEmpty) { onEdit(i, Movimiento(concepto: c.text, monto: double.tryParse(m.text) ?? mv.monto, esIngreso: ingreso, fecha: mv.fecha)); Navigator.pop(context); } }, child: const Text('Guardar cambios'),),],),),); }
+  @override Widget build(BuildContext context) { return Scaffold(appBar: AppBar(title: const Text('Dinero')), floatingActionButton: FloatingActionButton(onPressed: () { final c = TextEditingController(); final m = TextEditingController(); bool ingreso = true; showDialog(context: context, builder: (_) => StatefulBuilder(builder: (ctx, setS) => AlertDialog(title: const Text('Nuevo Movimiento'), content: Column(mainAxisSize: MainAxisSize.min, children: [Row(children: [Expanded(child: ChoiceChip(label: const Text('Ingreso'), selected: ingreso, onSelected: (_) => setS(() => ingreso = true),),), const SizedBox(width: 8), Expanded(child: ChoiceChip(label: const Text('Gasto'), selected: !ingreso, onSelected: (_) => setS(() => ingreso = false),),),],), const SizedBox(height: 12), TextField(controller: c, decoration: const InputDecoration(labelText: 'Concepto Ej: Pensión', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: m, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Monto ₡ Ej: 50000', border: OutlineInputBorder(),),),],), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (c.text.isNotEmpty && m.text.isNotEmpty) { onAdd(Movimiento(concepto: c.text, monto: double.tryParse(m.text) ?? 0, esIngreso: ingreso, fecha: '${DateTime.now().day}/${DateTime.now().month}',)); Navigator.pop(context); } }, child: const Text('Guardar'),),],),),); }, backgroundColor: uvidaGreen, foregroundColor: Colors.white, child: const Icon(Icons.add),), body: Column(children: [Container(margin: const EdgeInsets.all(16), padding: const EdgeInsets.all(20), width: double.infinity, decoration: BoxDecoration(color: uvidaGreen, borderRadius: BorderRadius.circular(16),), child: Column(children: [const Text('Saldo Actual', style: TextStyle(color: Colors.white70),), Text('₡${saldo.toStringAsFixed(0)}', style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.bold,),),],),), Expanded(child: movimientos.isEmpty ? const Center(child: Text('Sin movimientos.\nToque + para agregar ingreso o gasto.', textAlign: TextAlign.center,),) : ListView.builder(itemCount: movimientos.length, itemBuilder: (c, i) { final mv = movimientos[i]; return Card(margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4,), child: ListTile(leading: CircleAvatar(backgroundColor: mv.esIngreso ? Colors.green.withOpacity(0.15) : Colors.red.withOpacity(0.15), child: Icon(mv.esIngreso ? Icons.arrow_upward : Icons.arrow_downward, color: mv.esIngreso ? Colors.green : Colors.red,),), title: Text(mv.concepto, style: const TextStyle(fontWeight: FontWeight.bold),), subtitle: Text(mv.fecha), trailing: Row(mainAxisSize: MainAxisSize.min, children: [Text('${mv.esIngreso ? "+" : "-"}₡${mv.monto.toStringAsFixed(0)}', style: TextStyle(fontWeight: FontWeight.bold, color: mv.esIngreso ? Colors.green : Colors.red,),), IconButton(icon: const Icon(Icons.edit, color: Colors.blue, size: 20), onPressed: () => _editar(context, i),), IconButton(icon: const Icon(Icons.delete_outline, size: 20,), onPressed: () => onDelete(i),),],),),); },),),],),); }
 }
 
-// ================= COMPRAS - CORREGIDO CON ESCANEAR =================
-
-class ComprasPage extends StatelessWidget {
-  final List<Compra> compras;
-  final Function(Compra) onAdd;
-  final Function(int) onToggle;
-  final Function(int) onDelete;
-  const ComprasPage({
-    super.key,
-    required this.compras,
-    required this.onAdd,
-    required this.onToggle,
-    required this.onDelete,
-  });
-
-  Future<void> _escanear(BuildContext context) async {
-    final codigo = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => const ScanPage(titulo: 'Escanear Producto'),
-      ),
-    );
-    if (codigo == null || codigo.isEmpty) return;
-    if (!context.mounted) return;
-    final c = TextEditingController(text: 'Producto $codigo');
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Producto Escaneado'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Código: $codigo', style: const TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 12),
-            TextField(
-              controller: c,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Nombre del producto',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              if (c.text.isNotEmpty) {
-                onAdd(Compra(nombre: c.text, codigo: codigo));
-                Navigator.pop(context);
-              }
-            },
-            child: const Text('Agregar'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _agregarManual(BuildContext context) {
-    final c = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Agregar a la lista'),
-        content: TextField(
-          controller: c,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Ej: Leche, Pan, Huevos',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              if (c.text.isNotEmpty) {
-                onAdd(Compra(nombre: c.text));
-                Navigator.pop(context);
-              }
-            },
-            child: const Text('Agregar'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Compras'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.qr_code_scanner),
-            tooltip: 'Escanear producto',
-            onPressed: () => _escanear(context),
-          ),
-        ],
-      ),
-      floatingActionButton: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          FloatingActionButton(
-            heroTag: 'scan_compra',
-            onPressed: () => _escanear(context),
-            backgroundColor: Colors.blue,
-            foregroundColor: Colors.white,
-            tooltip: 'Escanear producto',
-            child: const Icon(Icons.qr_code_scanner),
-          ),
-          const SizedBox(height: 10),
-          FloatingActionButton(
-            heroTag: 'add_compra',
-            onPressed: () => _agregarManual(context),
-            backgroundColor: Colors.orange,
-            foregroundColor: Colors.white,
-            child: const Icon(Icons.add),
-          ),
-        ],
-      ),
-      body: compras.isEmpty
-          ? const Center(
-              child: Text(
-                'Lista vacía.\nToque + para agregar o el botón azul para ESCANEAR.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 16),
-              ),
-            )
-          : ListView.builder(
-              itemCount: compras.length,
-              itemBuilder: (c, i) {
-                final cp = compras[i];
-                return Card(
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 4,
-                  ),
-                  child: CheckboxListTile(
-                    value: cp.comprado,
-                    onChanged: (_) => onToggle(i),
-                    title: Text(
-                      cp.nombre,
-                      style: TextStyle(
-                        decoration: cp.comprado
-                            ? TextDecoration.lineThrough
-                            : null,
-                      ),
-                    ),
-                    subtitle: cp.codigo.isNotEmpty
-                        ? Text('Código: ${cp.codigo}')
-                        : null,
-                    secondary: IconButton(
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () => onDelete(i),
-                    ),
-                  ),
-                );
-              },
-            ),
-    );
-  }
+// ================= COMPRAS =================
+class ComprasPage extends StatelessWidget { final List<Compra> compras; final Function(Compra) onAdd; final Function(int) onToggle; final Function(int) onDelete; final Function(int, Compra) onEdit; const ComprasPage({super.key, required this.compras, required this.onAdd, required this.onToggle, required this.onDelete, required this.onEdit,});
+  Future<void> _escanear(BuildContext context) async { final codigo = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const ScanPage(titulo: 'Escanear Producto'),),); if (codigo == null || codigo.isEmpty) return; if (!context.mounted) return; final c = TextEditingController(text: 'Producto $codigo'); showDialog(context: context, builder: (_) => AlertDialog(title: const Text('Producto Escaneado'), content: Column(mainAxisSize: MainAxisSize.min, children: [Text('Código: $codigo', style: const TextStyle(fontWeight: FontWeight.bold)), const SizedBox(height: 12), TextField(controller: c, autofocus: true, decoration: const InputDecoration(labelText: 'Nombre del producto', border: OutlineInputBorder(),),),],), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (c.text.isNotEmpty) { onAdd(Compra(nombre: c.text, codigo: codigo)); Navigator.pop(context); } }, child: const Text('Agregar'),),],),); }
+  void _agregarManual(BuildContext context) { final c = TextEditingController(); showDialog(context: context, builder: (_) => AlertDialog(title: const Text('Agregar a la lista'), content: TextField(controller: c, autofocus: true, decoration: const InputDecoration(labelText: 'Ej: Leche, Pan, Huevos', border: OutlineInputBorder(),),), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (c.text.isNotEmpty) { onAdd(Compra(nombre: c.text)); Navigator.pop(context); } }, child: const Text('Agregar'),),],),); }
+  void _editar(BuildContext context, int i) { final cp = compras[i]; final c = TextEditingController(text: cp.nombre); showDialog(context: context, builder: (_) => AlertDialog(title: const Text('Editar Producto'), content: TextField(controller: c, autofocus: true, decoration: const InputDecoration(labelText: 'Nombre del producto', border: OutlineInputBorder(),),), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (c.text.isNotEmpty) { onEdit(i, Compra(nombre: c.text, codigo: cp.codigo, comprado: cp.comprado)); Navigator.pop(context); } }, child: const Text('Guardar cambios'),),],),); }
+  @override Widget build(BuildContext context) { return Scaffold(appBar: AppBar(title: const Text('Compras'), actions: [IconButton(icon: const Icon(Icons.qr_code_scanner), tooltip: 'Escanear producto', onPressed: () => _escanear(context),),],), floatingActionButton: Column(mainAxisSize: MainAxisSize.min, children: [FloatingActionButton(heroTag: 'scan_compra', onPressed: () => _escanear(context), backgroundColor: Colors.blue, foregroundColor: Colors.white, tooltip: 'Escanear producto', child: const Icon(Icons.qr_code_scanner),), const SizedBox(height: 10), FloatingActionButton(heroTag: 'add_compra', onPressed: () => _agregarManual(context), backgroundColor: Colors.orange, foregroundColor: Colors.white, child: const Icon(Icons.add),),],), body: compras.isEmpty ? const Center(child: Text('Lista vacía.\nToque + para agregar o el botón azul para ESCANEAR.', textAlign: TextAlign.center, style: TextStyle(fontSize: 16),),) : ListView.builder(itemCount: compras.length, itemBuilder: (c, i) { final cp = compras[i]; return Card(margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4,), child: CheckboxListTile(value: cp.comprado, onChanged: (_) => onToggle(i), title: Text(cp.nombre, style: TextStyle(decoration: cp.comprado ? TextDecoration.lineThrough : null,),), subtitle: cp.codigo.isNotEmpty ? Text('Código: ${cp.codigo}') : null, secondary: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(icon: const Icon(Icons.edit, color: Colors.blue), onPressed: () => _editar(context, i),), IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => onDelete(i),),],),),); },),); }
 }
 
-// ================= CITAS - CORREGIDO CON EBAIS, CLINICA, HOSPITAL =================
-
-class CitasPage extends StatelessWidget {
-  final List<Cita> citas;
-  final Function(Cita) onAdd;
-  final Function(int) onDelete;
-  const CitasPage({
-    super.key,
-    required this.citas,
-    required this.onAdd,
-    required this.onDelete,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Citas')),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          final t = TextEditingController();
-          final f = TextEditingController();
-          final l = TextEditingController();
-          String tipoLugar = 'EBAIS';
-          showDialog(
-            context: context,
-            builder: (_) => StatefulBuilder(
-              builder: (ctx, setS) => AlertDialog(
-                title: const Text('Nueva Cita'),
-                content: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextField(
-                        controller: t,
-                        decoration: const InputDecoration(
-                          labelText: 'Ej: Doctor, Dentista',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: f,
-                        decoration: const InputDecoration(
-                          labelText: 'Fecha Ej: 20 Dic - 9 AM',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      const Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          '¿Dónde es la cita?',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      DropdownButtonFormField<String>(
-                        value: tipoLugar,
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'EBAIS',
-                            child: Text('EBAIS'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'CLINICA',
-                            child: Text('CLINICA'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'HOSPITAL',
-                            child: Text('HOSPITAL'),
-                          ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setS(() => tipoLugar = v);
-                        },
-                        decoration: const InputDecoration(
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: l,
-                        decoration: const InputDecoration(
-                          labelText: 'Nombre del lugar Ej: EBAIS de San José',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Cancelar'),
-                  ),
-                  ElevatedButton(
-                    onPressed: () {
-                      if (t.text.isNotEmpty) {
-                        onAdd(
-                          Cita(
-                            titulo: t.text,
-                            fecha: f.text,
-                            lugar: l.text,
-                            tipoLugar: tipoLugar,
-                          ),
-                        );
-                        Navigator.pop(context);
-                      }
-                    },
-                    child: const Text('Guardar'),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-        backgroundColor: Colors.purple,
-        foregroundColor: Colors.white,
-        child: const Icon(Icons.add),
-      ),
-      body: citas.isEmpty
-          ? const Center(
-              child: Text(
-                'Sin citas agendadas.\nToque + para agregar.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 16),
-              ),
-            )
-          : ListView.builder(
-              itemCount: citas.length,
-              itemBuilder: (c, i) {
-                final ct = citas[i];
-                return Card(
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 6,
-                  ),
-                  child: ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: Colors.purpleAccent,
-                      child: Icon(Icons.calendar_today, color: Colors.white),
-                    ),
-                    title: Text(
-                      ct.titulo,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: Text(
-                      '${ct.tipoLugar} • ${ct.fecha}\n${ct.lugar}',
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.phone, color: Colors.green),
-                          onPressed: () => launchUrl(Uri.parse('tel:911')),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () => onDelete(i),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-    );
+// ================= CITAS 2.0 - CORREGIDO =================
+class CitasPage extends StatelessWidget { final List<Cita> citas; final Function(Cita) onAdd; final Function(int) onDelete; final Function(int, Cita) onEdit; const CitasPage({super.key, required this.citas, required this.onAdd, required this.onDelete, required this.onEdit,});
+  Future<Cita?> _mostrarFormulario(BuildContext context, {Cita? existente}) async {
+    final doctorC = TextEditingController(text: existente?.doctor ?? existente?.titulo ?? '');
+    final motivoC = TextEditingController(text: existente?.motivo ?? '');
+    final lugarC = TextEditingController(text: existente?.lugar ?? '');
+    String tipoLugar = existente?.tipoLugar ?? 'EBAIS';
+    DateTime? fechaSel; TimeOfDay? horaSel;
+    if (existente != null && existente.fechaISO.isNotEmpty) { try { fechaSel = DateTime.parse(existente.fechaISO); } catch (_) {} }
+    if (existente != null && existente.hora.isNotEmpty) { final p = existente.hora.split(':'); if (p.length >= 2) horaSel = TimeOfDay(hour: int.tryParse(p[0]) ?? 9, minute: int.tryParse(p[1]) ?? 0); }
+    return showDialog<Cita>(context: context, builder: (_) => StatefulBuilder(builder: (ctx, setS) {
+      final DateTime? f = fechaSel;
+      final TimeOfDay? h = horaSel;
+      String textoFecha = 'Elegir fecha';
+      if (f != null) { textoFecha = 'Fecha: ${f.day}/${f.month}/${f.year}'; }
+      String textoHora = 'Elegir hora';
+      if (h != null) { textoHora = 'Hora: ${h.format(ctx)}'; }
+      return AlertDialog(title: Text(existente == null ? 'Nueva Cita' : 'Editar Cita'), content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      TextField(controller: doctorC, decoration: const InputDecoration(labelText: 'Nombre del doctor Ej: Ligia Sancho Brenes', border: OutlineInputBorder(),),),
+      const SizedBox(height: 10),
+      TextField(controller: motivoC, decoration: const InputDecoration(labelText: 'Motivo Ej: Control diabetes', border: OutlineInputBorder(),),),
+      const SizedBox(height: 12),
+      const Align(alignment: Alignment.centerLeft, child: Text('¿Dónde es la cita?', style: TextStyle(fontWeight: FontWeight.bold),),),
+      const SizedBox(height: 8),
+      DropdownButtonFormField<String>(value: tipoLugar, items: const [DropdownMenuItem(value: 'EBAIS', child: Text('EBAIS'),), DropdownMenuItem(value: 'CLINICA', child: Text('CLINICA'),), DropdownMenuItem(value: 'HOSPITAL', child: Text('HOSPITAL'),),], onChanged: (v) { if (v != null) setS(() => tipoLugar = v); }, decoration: const InputDecoration(border: OutlineInputBorder(),),),
+      const SizedBox(height: 10),
+      TextField(controller: lugarC, decoration: const InputDecoration(labelText: 'Nombre del lugar Ej: Hospital San Carlos', border: OutlineInputBorder(),),),
+      const SizedBox(height: 12),
+      ListTile(leading: const Icon(Icons.calendar_today), title: Text(textoFecha), trailing: const Icon(Icons.arrow_forward_ios, size: 14), onTap: () async { final d = await showDatePicker(context: ctx, initialDate: f ?? DateTime.now(), firstDate: DateTime(2024), lastDate: DateTime(2030), locale: const Locale('es')); if (d != null) setS(() => fechaSel = d); },),
+      ListTile(leading: const Icon(Icons.access_time), title: Text(textoHora), trailing: const Icon(Icons.arrow_forward_ios, size: 14), onTap: () async { final t = await showTimePicker(context: ctx, initialTime: h ?? const TimeOfDay(hour: 9, minute: 0)); if (t != null) setS(() => horaSel = t); },),
+      const SizedBox(height: 8),
+      const Text('Al guardar, toque el icono naranja de calendario para pasarla a su Google Calendar ya con fecha y hora correctas.', style: TextStyle(fontSize: 12, color: Colors.grey)),
+    ],),), actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar'),), ElevatedButton(onPressed: () {
+      if (doctorC.text.trim().isEmpty) return;
+      final DateTime? f2 = fechaSel;
+      final TimeOfDay? h2 = horaSel;
+      String fechaTxt = '';
+      String fechaISO = '';
+      String horaTxt = '';
+      if (f2 != null) { fechaISO = f2.toIso8601String(); fechaTxt = '${f2.day}/${f2.month}/${f2.year}'; }
+      if (h2 != null) { horaTxt = '${_dosDigitos(h2.hour)}:${_dosDigitos(h2.minute)}'; if (fechaTxt.isNotEmpty) fechaTxt += ' - $horaTxt'; }
+      Navigator.pop(ctx, Cita(titulo: doctorC.text.trim(), fecha: fechaTxt.isNotEmpty ? fechaTxt : (existente?.fecha ?? ''), lugar: lugarC.text.trim(), tipoLugar: tipoLugar, doctor: doctorC.text.trim(), motivo: motivoC.text.trim(), fechaISO: fechaISO, hora: horaTxt));
+    }, child: Text(existente == null ? 'Guardar' : 'Guardar cambios'),),],);
+    },),);
   }
+  @override Widget build(BuildContext context) { return Scaffold(appBar: AppBar(title: const Text('Citas'), actions: [IconButton(icon: const Icon(Icons.calendar_month), tooltip: 'Abrir Calendario de Google', onPressed: () => launchUrl(Uri.parse('https://calendar.google.com/'), mode: LaunchMode.externalApplication))]), floatingActionButton: FloatingActionButton(onPressed: () async { final nueva = await _mostrarFormulario(context); if (nueva != null) onAdd(nueva); }, backgroundColor: Colors.purple, foregroundColor: Colors.white, child: const Icon(Icons.add),), body: citas.isEmpty ? const Center(child: Text('Sin citas agendadas.\nToque + para agregar.\nLas citas de EDUS se copian aquí a mano, porque EDUS no permite conexión automática.', textAlign: TextAlign.center, style: TextStyle(fontSize: 16),),) : ListView.builder(itemCount: citas.length, itemBuilder: (c, i) { final ct = citas[i]; return Card(margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6,), child: ListTile(leading: const CircleAvatar(backgroundColor: Colors.purpleAccent, child: Icon(Icons.calendar_today, color: Colors.white),), title: Text(ct.tituloMostrar, style: const TextStyle(fontWeight: FontWeight.bold),), subtitle: Text('${ct.tipoLugar} • ${ct.fechaMostrar}\nLugar: ${ct.lugar}${ct.motivo.isNotEmpty ? '\nMotivo: ${ct.motivo}' : ''}'), isThreeLine: true, trailing: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(icon: const Icon(Icons.calendar_month, color: Colors.orange), tooltip: 'Pasar a mi Calendario', onPressed: () => abrirCitaEnCalendario(ct),), IconButton(icon: const Icon(Icons.edit, color: Colors.blue), onPressed: () async { final editada = await _mostrarFormulario(context, existente: ct); if (editada != null) onEdit(i, editada); },), IconButton(icon: const Icon(Icons.phone, color: Colors.green), onPressed: () => launchUrl(Uri.parse('tel:911')),), IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => onDelete(i),),],),),); },),); }
 }
 
 // ================= PERFIL =================
+class PerfilPage extends StatelessWidget { final String nombre; final String emergencia; final String correo; final String? fotoPath; final VoidCallback onEditarNombre; final VoidCallback onCambiarEmergencia; final VoidCallback onCambiarFoto; final VoidCallback onCambiarCorreo; const PerfilPage({super.key, required this.nombre, required this.emergencia, required this.correo, required this.fotoPath, required this.onEditarNombre, required this.onCambiarEmergencia, required this.onCambiarFoto, required this.onCambiarCorreo,}); @override Widget build(BuildContext context) { final bool esClaro = temaUvidaNotifier.value == 2 || temaUvidaNotifier.value == 10; final Color colorCorreo = esClaro ? const Color(0xFF0B3D91) : Colors.white; return Scaffold(appBar: AppBar(title: const Text('Mi Perfil'), actions: [PopupMenuButton<String>(tooltip: 'Menú', icon: const Icon(Icons.more_vert), onSelected: (v){ if(v=='tema') mostrarTemasUvida(context); if(v=='acerca') mostrarAcercaDeUvida(context); }, itemBuilder: (_) => const [PopupMenuItem(value: 'tema', child: Text('Apariencia / Tema')), PopupMenuItem(value: 'acerca', child: Text('Acerca de...'))])]), body: Padding(padding: const EdgeInsets.all(16), child: Column(children: [ GestureDetector(onTap: onCambiarFoto, child: Stack(children: [CircleAvatar(radius: 55, backgroundImage: fotoPath != null ? FileImage(File(fotoPath!)) : null, child: fotoPath == null ? const Icon(Icons.person, size: 55) : null,), Positioned(bottom: 0, right: 0, child: Container(padding: const EdgeInsets.all(6), decoration: const BoxDecoration(color: uvidaGreen, shape: BoxShape.circle,), child: const Icon(Icons.camera_alt, color: Colors.white, size: 18,),),),],),), const SizedBox(height: 8), const Text('Toca la foto para cambiarla', style: TextStyle(color: Colors.grey, fontSize: 12),), const SizedBox(height: 12), Text(nombre, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),), const SizedBox(height: 8), Text('UVIDA - Unidad de Vida y Salud'), SizedBox(height: 8), Text(correo.isEmpty ? 'Sin correo agregado' : correo, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: colorCorreo)), const SizedBox(height: 8), SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: onCambiarCorreo, icon: const Icon(Icons.email), label: Text(correo.isEmpty ? 'Agregar mi correo' : 'Cambiar mi correo'))), const SizedBox(height: 20), SizedBox(width: double.infinity, child: ElevatedButton.icon(onPressed: onCambiarFoto, icon: const Icon(Icons.photo_camera), label: const Text('Cambiar foto de perfil'), style: ElevatedButton.styleFrom(backgroundColor: uvidaBlue, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14),),),), const SizedBox(height: 12), SizedBox(width: double.infinity, child: ElevatedButton.icon(onPressed: onEditarNombre, icon: const Icon(Icons.edit), label: const Text('Cambiar mi nombre'), style: ElevatedButton.styleFrom(backgroundColor: uvidaGreen, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14),),),), const SizedBox(height: 12), SizedBox(width: double.infinity, child: ElevatedButton.icon(onPressed: onCambiarEmergencia, icon: const Icon(Icons.emergency), label: Text('Emergencia: $emergencia - Toca para cambiar'), style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14),),),), ],),),); } }
 
-class PerfilPage extends StatelessWidget {
-  final String nombre;
-  final String emergencia;
-  final String? fotoPath;
-  final VoidCallback onEditarNombre;
-  final VoidCallback onCambiarEmergencia;
-  final VoidCallback onCambiarFoto;
-  const PerfilPage({
-    super.key,
-    required this.nombre,
-    required this.emergencia,
-    required this.fotoPath,
-    required this.onEditarNombre,
-    required this.onCambiarEmergencia,
-    required this.onCambiarFoto,
-  });
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Mi Perfil')),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            GestureDetector(
-              onTap: onCambiarFoto,
-              child: Stack(
-                children: [
-                  CircleAvatar(
-                    radius: 55,
-                    backgroundImage: fotoPath != null
-                        ? FileImage(File(fotoPath!))
-                        : null,
-                    child: fotoPath == null
-                        ? const Icon(Icons.person, size: 55)
-                        : null,
-                  ),
-                  Positioned(
-                    bottom: 0,
-                    right: 0,
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: const BoxDecoration(
-                        color: uvidaGreen,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.camera_alt,
-                        color: Colors.white,
-                        size: 18,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Toca la foto para cambiarla',
-              style: TextStyle(color: Colors.grey, fontSize: 12),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              nombre,
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            const Text('UVIDA - Unidad de Vida y Salud'),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: onCambiarFoto,
-                icon: const Icon(Icons.photo_camera),
-                label: const Text('Cambiar foto de perfil'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: uvidaBlue,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: onEditarNombre,
-                icon: const Icon(Icons.edit),
-                label: const Text('Cambiar mi nombre'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: uvidaGreen,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: onCambiarEmergencia,
-                icon: const Icon(Icons.emergency),
-                label: Text('Emergencia: $emergencia - Toca para cambiar'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+// ================= LOGIN UVIDA - FIREBASE =================
+class PantallaLogin extends StatefulWidget {
+  final Widget app;
+  const PantallaLogin({super.key, required this.app});
+  @override State<PantallaLogin> createState() => _PantallaLoginState();
+}
+class _PantallaLoginState extends State<PantallaLogin> {
+  final correoC = TextEditingController();
+  final claveC = TextEditingController();
+  bool registrando = false;
+  String error = '';
+  bool cargando = false;
+  Future<void> _entrar() async {
+    if (correoC.text.trim().isEmpty || claveC.text.trim().length < 6) {
+      setState(() => error = 'Ponga un correo válido y clave de mínimo 6 letras.');
+      return;
+    }
+    setState(() { cargando = true; error = ''; });
+    try {
+      if (registrando) {
+        await FirebaseAuth.instance.createUserWithEmailAndPassword(email: correoC.text.trim(), password: claveC.text.trim());
+      } else {
+        await FirebaseAuth.instance.signInWithEmailAndPassword(email: correoC.text.trim(), password: claveC.text.trim());
+      }
+      await _bajarDeNube();
+    } catch (e) {
+      setState(() => error = 'No se pudo entrar. Si es primera vez, toque "No tengo cuenta, Registrarme".');
+    }
+    setState(() => cargando = false);
+  }
+  @override Widget build(BuildContext context) {
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.authStateChanges(),
+      builder: (c, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return const MaterialApp(home: Scaffold(body: Center(child: CircularProgressIndicator())));
+        }
+        if (snap.hasData) return widget.app;
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          home: Scaffold(
+            backgroundColor: const Color(0xFF0A1628),
+            body: SingleChildScrollView(padding: const EdgeInsets.all(24), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const SizedBox(height: 80),
+              const Text('UVIDA', style: TextStyle(color: Colors.white, fontSize: 46, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              const Text('Entre con su correo para sincronizar en todos sus dispositivos', textAlign: TextAlign.center, style: TextStyle(color: Colors.white70)),
+              const SizedBox(height: 28),
+              TextField(controller: correoC, keyboardType: TextInputType.emailAddress, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Correo', labelStyle: TextStyle(color: Colors.white70), enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white54)), focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white)))),
+              const SizedBox(height: 12),
+              TextField(controller: claveC, obscureText: true, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Contraseña (mínimo 6 letras)', labelStyle: TextStyle(color: Colors.white70), enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white54)), focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white)))),
+              if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text(error, textAlign: TextAlign.center, style: const TextStyle(color: Colors.redAccent))),
+              const SizedBox(height: 20),
+              cargando ? const CircularProgressIndicator(color: Colors.white) : ElevatedButton(onPressed: _entrar, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00A651), minimumSize: const Size(double.infinity, 50)), child: Text(registrando ? 'REGISTRARME' : 'ENTRAR', style: const TextStyle(color: Colors.white, fontSize: 16))),
+              TextButton(onPressed: () => setState(() { registrando = !registrando; error = ''; }), child: Text(registrando ? 'Ya tengo cuenta, Entrar' : 'No tengo cuenta, Registrarme', style: const TextStyle(color: Colors.white))),
+            ])),
+          ),
+        );
+      },
     );
   }
 }
