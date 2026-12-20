@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 import 'dart:io';
 import 'dart:async';
 import 'dart:math';
@@ -13,15 +13,17 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'firebase_options.dart';
 import 'cloud_sync_service.dart';
+import 'medication_notification_service.dart';
+import 'appointment_notification_service.dart';
 
 File? _dartLogFile;
 
 void _logDart(String message, [Object? error, StackTrace? stack]) {
   try {
     final base = Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path;
-    final dir = Directory('$base\\UVIDA\\logs');
+    final dir = Directory('$base${Platform.pathSeparator}UVIDA${Platform.pathSeparator}logs');
     if (!dir.existsSync()) dir.createSync(recursive: true);
-    _dartLogFile ??= File('${dir.path}\\dart_startup.log');
+    _dartLogFile ??= File('${dir.path}${Platform.pathSeparator}dart_startup.log');
     final ts = DateTime.now().toIso8601String();
     final buffer = StringBuffer('[$ts] $message\n');
     if (error != null) buffer.writeln('ERROR: $error');
@@ -31,6 +33,9 @@ void _logDart(String message, [Object? error, StackTrace? stack]) {
     // Never crash because of logging.
   }
 }
+
+void logDart(String message, [Object? error, StackTrace? stack]) =>
+    _logDart(message, error, stack);
 
 void main() async {
   await runZonedGuarded(() async {
@@ -193,11 +198,294 @@ void _mergeLegacyRootRows<T extends _UvidaRecord>(List<T> local, Map<String, dyn
 }
 class Glicemia implements _UvidaRecord { @override String id; final String fecha; final String hora; final int valor; final String momento; Glicemia({ String? id, required this.fecha, required this.hora, required this.valor, required this.momento, }) : id = id ?? _newRecordId(); @override Map<String,dynamic> toJson() => {'id':id,'fecha':fecha,'hora':hora,'valor':valor,'momento':momento}; factory Glicemia.fromJson(Map<String,dynamic> j) => Glicemia(id: (j['id']??'').toString(), fecha: j['fecha']??'', hora: j['hora']??'', valor: (j['valor'] as num? ?? 0).toInt(), momento: j['momento']??''); }
 class Presion implements _UvidaRecord { @override String id; final String fecha; final String hora; final int alta; final int baja; final int pulso; Presion({ String? id, required this.fecha, required this.hora, required this.alta, required this.baja, required this.pulso, }) : id = id ?? _newRecordId(); @override Map<String,dynamic> toJson() => {'id':id,'fecha':fecha,'hora':hora,'alta':alta,'baja':baja,'pulso':pulso}; factory Presion.fromJson(Map<String,dynamic> j) => Presion(id: (j['id']??'').toString(), fecha: j['fecha']??'', hora: j['hora']??'', alta: (j['alta'] as num? ?? 0).toInt(), baja: (j['baja'] as num? ?? 0).toInt(), pulso: (j['pulso'] as num? ?? 0).toInt()); }
-class Medicamento implements _UvidaRecord { @override String id; String nombre; String dosis; String hora; String codigo; bool tomado; Medicamento({ String? id, required this.nombre, required this.dosis, required this.hora, this.codigo = '', this.tomado = false, }) : id = id ?? _newRecordId(); @override Map<String,dynamic> toJson() => {'id':id,'nombre':nombre,'dosis':dosis,'hora':hora,'codigo':codigo,'tomado':tomado}; factory Medicamento.fromJson(Map<String,dynamic> j) => Medicamento(id: (j['id']??'').toString(), nombre: j['nombre']??'', dosis: j['dosis']??'', hora: j['hora']??'', codigo: j['codigo']??'', tomado: j['tomado']??false); }
-class Movimiento implements _UvidaRecord { @override String id; String concepto; double monto; bool esIngreso; String fecha; Movimiento({ String? id, required this.concepto, required this.monto, required this.esIngreso, required this.fecha, }) : id = id ?? _newRecordId(); @override Map<String,dynamic> toJson() => {'id':id,'concepto':concepto,'monto':monto,'esIngreso':esIngreso,'fecha':fecha}; factory Movimiento.fromJson(Map<String,dynamic> j) => Movimiento(id: (j['id']??'').toString(), concepto: j['concepto']??'', monto: (j['monto'] as num? ?? 0).toDouble(), esIngreso: j['esIngreso']??true, fecha: j['fecha']??''); }
-class Compra implements _UvidaRecord { @override String id; String nombre; String codigo; bool comprado; Compra({ String? id, required this.nombre, this.codigo = '', this.comprado = false, }) : id = id ?? _newRecordId(); @override Map<String,dynamic> toJson() => {'id':id,'nombre':nombre,'codigo':codigo,'comprado':comprado}; factory Compra.fromJson(Map<String,dynamic> j) => Compra(id: (j['id']??'').toString(), nombre: j['nombre']??'', codigo: j['codigo']??'', comprado: j['comprado']??false); }
-class Cita implements _UvidaRecord { @override String id; String titulo; String fecha; String lugar; String tipoLugar; String doctor; String motivo; String fechaISO; String hora; Cita({ String? id, required this.titulo, required this.fecha, required this.lugar, required this.tipoLugar, this.doctor = '', this.motivo = '', this.fechaISO = '', this.hora = '', }) : id = id ?? _newRecordId(); @override Map<String,dynamic> toJson() => {'id':id,'titulo':titulo,'fecha':fecha,'lugar':lugar,'tipoLugar':tipoLugar,'doctor':doctor,'motivo':motivo,'fechaISO':fechaISO,'hora':hora}; factory Cita.fromJson(Map<String,dynamic> j) { String tit = j['titulo']??''; String doc = j['doctor']??''; if (doc.isEmpty && tit.isNotEmpty) { doc = tit; } return Cita(id: (j['id']??'').toString(), titulo: tit, fecha: j['fecha']??'', lugar: j['lugar']??'', tipoLugar: j['tipoLugar']??'EBAIS', doctor: doc, motivo: j['motivo']??'', fechaISO: j['fechaISO']??'', hora: j['hora']??''); } String get tituloMostrar { if (doctor.isNotEmpty && motivo.isNotEmpty) return 'Dr(a). $doctor - $motivo'; if (doctor.isNotEmpty) return doctor; return titulo; } String get fechaMostrar { if (fechaISO.isNotEmpty) { try { final d = DateTime.parse(fechaISO); return '${d.day}/${d.month}/${d.year}${hora.isNotEmpty ? ' - $hora' : ''}'; } catch (_) {} } return fecha; } }
+class Medicamento implements _UvidaRecord {
+  @override String id;
+  String nombre;
+  String dosis;
+  String hora;
+  String codigo;
+  bool tomado;
+  bool recordatorioActivo;
+  String horaRecordatorio; // HH:mm 24h
+  List<int> diasSemana; // 1=Lun ... 7=Dom
+
+  Medicamento({
+    String? id,
+    required this.nombre,
+    required this.dosis,
+    required this.hora,
+    this.codigo = '',
+    this.tomado = false,
+    this.recordatorioActivo = false,
+    this.horaRecordatorio = '',
+    List<int>? diasSemana,
+  }) : id = id ?? _newRecordId(),
+       diasSemana = (diasSemana == null || diasSemana.isEmpty) ? <int>[1, 2, 3, 4, 5, 6, 7] : List<int>.from(diasSemana);
+
+  @override Map<String, dynamic> toJson() => {
+        'id': id,
+        'nombre': nombre,
+        'dosis': dosis,
+        'hora': hora,
+        'codigo': codigo,
+        'tomado': tomado,
+        'recordatorioActivo': recordatorioActivo,
+        'horaRecordatorio': horaRecordatorio,
+        'diasSemana': diasSemana,
+      };
+
+  factory Medicamento.fromJson(Map<String, dynamic> j) {
+    final rawDias = j['diasSemana'];
+    final dias = rawDias is List
+        ? rawDias.map((e) => (e as num?)?.toInt() ?? 0).where((d) => d >= 1 && d <= 7).toList()
+        : <int>[1, 2, 3, 4, 5, 6, 7];
+    return Medicamento(
+      id: (j['id'] ?? '').toString(),
+      nombre: j['nombre'] ?? '',
+      dosis: j['dosis'] ?? '',
+      hora: j['hora'] ?? '',
+      codigo: j['codigo'] ?? '',
+      tomado: j['tomado'] ?? false,
+      recordatorioActivo: j['recordatorioActivo'] == true,
+      horaRecordatorio: (j['horaRecordatorio'] ?? '').toString(),
+      diasSemana: dias.isEmpty ? <int>[1, 2, 3, 4, 5, 6, 7] : dias,
+    );
+  }
+}
+class Movimiento implements _UvidaRecord {
+  @override String id;
+  String concepto;
+  double monto;
+  bool esIngreso;
+  String fecha; // compat: puede ser dd/mm antiguo o dd/mm/yyyy
+  String categoria;
+  String nota;
+  String fechaISO; // yyyy-mm-dd (vacío en registros antiguos sin año confirmado)
+
+  Movimiento({
+    String? id,
+    required this.concepto,
+    required this.monto,
+    required this.esIngreso,
+    required this.fecha,
+    this.categoria = '',
+    this.nota = '',
+    this.fechaISO = '',
+  }) : id = id ?? _newRecordId();
+
+  @override Map<String, dynamic> toJson() => {
+        'id': id,
+        'concepto': concepto,
+        'monto': monto,
+        'esIngreso': esIngreso,
+        'fecha': fecha,
+        'categoria': categoria,
+        'nota': nota,
+        'fechaISO': fechaISO,
+      };
+
+  factory Movimiento.fromJson(Map<String, dynamic> j) => Movimiento(
+        id: (j['id'] ?? '').toString(),
+        concepto: (j['concepto'] ?? '').toString(),
+        monto: (j['monto'] as num? ?? 0).toDouble(),
+        esIngreso: j['esIngreso'] == true,
+        fecha: (j['fecha'] ?? '').toString(),
+        categoria: (j['categoria'] ?? '').toString(),
+        nota: (j['nota'] ?? '').toString(),
+        fechaISO: (j['fechaISO'] ?? '').toString(),
+      );
+
+  DateTime? get fechaDate {
+    if (fechaISO.isNotEmpty) {
+      final d = DateTime.tryParse(fechaISO);
+      if (d != null) return DateTime(d.year, d.month, d.day);
+    }
+    // Compat dd/mm/yyyy si aparece
+    final m = RegExp(r'^(\d{1,2})/(\d{1,2})/(\d{4})$').firstMatch(fecha.trim());
+    if (m != null) {
+      final day = int.tryParse(m.group(1)!);
+      final month = int.tryParse(m.group(2)!);
+      final year = int.tryParse(m.group(3)!);
+      if (day != null && month != null && year != null) return DateTime(year, month, day);
+    }
+    return null; // dd/mm antiguo sin año: no inventar
+  }
+}
+class Compra implements _UvidaRecord {
+  @override String id;
+  String nombre;
+  String codigo;
+  bool comprado;
+  double cantidad;
+  String unidad;
+  double precio;
+  String categoria;
+  String nota;
+  String fechaCreacion; // ISO
+  String compradoEn; // ISO
+
+  Compra({
+    String? id,
+    required this.nombre,
+    this.codigo = '',
+    this.comprado = false,
+    this.cantidad = 1,
+    this.unidad = '',
+    this.precio = 0,
+    this.categoria = '',
+    this.nota = '',
+    this.fechaCreacion = '',
+    this.compradoEn = '',
+  }) : id = id ?? _newRecordId();
+
+  @override Map<String, dynamic> toJson() => {
+        'id': id,
+        'nombre': nombre,
+        'codigo': codigo,
+        'comprado': comprado,
+        'cantidad': cantidad,
+        'unidad': unidad,
+        'precio': precio,
+        'categoria': categoria,
+        'nota': nota,
+        'fechaCreacion': fechaCreacion,
+        'compradoEn': compradoEn,
+      };
+
+  factory Compra.fromJson(Map<String, dynamic> j) => Compra(
+        id: (j['id'] ?? '').toString(),
+        nombre: j['nombre'] ?? '',
+        codigo: j['codigo'] ?? '',
+        comprado: j['comprado'] == true,
+        cantidad: ((j['cantidad'] as num?)?.toDouble() ?? 1),
+        unidad: (j['unidad'] ?? '').toString(),
+        precio: ((j['precio'] as num?)?.toDouble() ?? 0),
+        categoria: (j['categoria'] ?? '').toString(),
+        nota: (j['nota'] ?? '').toString(),
+        fechaCreacion: (j['fechaCreacion'] ?? '').toString(),
+        compradoEn: (j['compradoEn'] ?? '').toString(),
+      );
+
+  double get totalEstimado => cantidad * precio;
+}
+class Cita implements _UvidaRecord {
+  @override String id;
+  String titulo;
+  String fecha;
+  String lugar;
+  String tipoLugar;
+  String doctor;
+  String motivo;
+  String fechaISO;
+  String hora; // HH:mm 24h
+  String especialidad;
+  String estado; // pendiente | realizada | cancelada
+  bool recordatorioActivo;
+  int minutosAntes; // anticipación en minutos
+
+  Cita({
+    String? id,
+    required this.titulo,
+    required this.fecha,
+    required this.lugar,
+    required this.tipoLugar,
+    this.doctor = '',
+    this.motivo = '',
+    this.fechaISO = '',
+    this.hora = '',
+    this.especialidad = '',
+    this.estado = 'pendiente',
+    this.recordatorioActivo = false,
+    this.minutosAntes = 60,
+  }) : id = id ?? _newRecordId();
+
+  @override Map<String, dynamic> toJson() => {
+        'id': id,
+        'titulo': titulo,
+        'fecha': fecha,
+        'lugar': lugar,
+        'tipoLugar': tipoLugar,
+        'doctor': doctor,
+        'motivo': motivo,
+        'fechaISO': fechaISO,
+        'hora': hora,
+        'especialidad': especialidad,
+        'estado': estado,
+        'recordatorioActivo': recordatorioActivo,
+        'minutosAntes': minutosAntes,
+      };
+
+  factory Cita.fromJson(Map<String, dynamic> j) {
+    String tit = j['titulo'] ?? '';
+    String doc = j['doctor'] ?? '';
+    if (doc.isEmpty && tit.isNotEmpty) { doc = tit; }
+    final estadoRaw = (j['estado'] ?? 'pendiente').toString();
+    final estado = (estadoRaw == 'realizada' || estadoRaw == 'cancelada') ? estadoRaw : 'pendiente';
+    return Cita(
+      id: (j['id'] ?? '').toString(),
+      titulo: tit,
+      fecha: j['fecha'] ?? '',
+      lugar: j['lugar'] ?? '',
+      tipoLugar: j['tipoLugar'] ?? 'EBAIS',
+      doctor: doc,
+      motivo: j['motivo'] ?? '',
+      fechaISO: j['fechaISO'] ?? '',
+      hora: j['hora'] ?? '',
+      especialidad: (j['especialidad'] ?? '').toString(),
+      estado: estado,
+      recordatorioActivo: j['recordatorioActivo'] == true,
+      minutosAntes: ((j['minutosAntes'] as num?)?.toInt() ?? 60),
+    );
+  }
+
+  String get tituloMostrar {
+    final base = (doctor.isNotEmpty && motivo.isNotEmpty)
+        ? 'Dr(a). $doctor - $motivo'
+        : (doctor.isNotEmpty ? doctor : titulo);
+    if (especialidad.isNotEmpty) return '$base ($especialidad)';
+    return base;
+  }
+
+  String get fechaMostrar {
+    if (fechaISO.isNotEmpty) {
+      try {
+        final d = DateTime.parse(fechaISO);
+        final h = _horaAmPmDesde24(hora);
+        return '${d.day}/${d.month}/${d.year}${h.isNotEmpty ? ' - $h' : ''}';
+      } catch (_) {}
+    }
+    return fecha;
+  }
+
+  DateTime? get fechaHoraDateTime {
+    if (fechaISO.isEmpty) return null;
+    try {
+      final d = DateTime.parse(fechaISO);
+      int h = 9;
+      int m = 0;
+      if (hora.isNotEmpty) {
+        final p = hora.split(':');
+        h = int.tryParse(p[0]) ?? 9;
+        m = p.length > 1 ? (int.tryParse(p[1]) ?? 0) : 0;
+      }
+      return DateTime(d.year, d.month, d.day, h, m);
+    } catch (_) {
+      return null;
+    }
+  }
+}
 String _dosDigitos(int n) { return n < 10 ? '0$n' : '$n'; }
+String _formatoHoraAmPm(TimeOfDay t) {
+  final hour12 = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
+  final mm = t.minute.toString().padLeft(2, '0');
+  final suf = t.period == DayPeriod.am ? 'a. m.' : 'p. m.';
+  return '$hour12:$mm $suf';
+}
+String _horaAmPmDesde24(String hhmm) {
+  final p = MedicationNotificationService.parseHora(hhmm);
+  if (p == null) return hhmm;
+  return _formatoHoraAmPm(TimeOfDay(hour: p.$1, minute: p.$2));
+}
 String _formatoGoogle(DateTime inicio, DateTime fin) { return '${inicio.year}${_dosDigitos(inicio.month)}${_dosDigitos(inicio.day)}T${_dosDigitos(inicio.hour)}${_dosDigitos(inicio.minute)}00/${fin.year}${_dosDigitos(fin.month)}${_dosDigitos(fin.day)}T${_dosDigitos(fin.hour)}${_dosDigitos(fin.minute)}00'; }
 Future<void> abrirCitaEnCalendario(Cita ct) async {
   String titulo = 'Cita UVIDA: ${ct.tituloMostrar} - ${ct.tipoLugar}';
@@ -436,8 +724,78 @@ class _MainScreenState extends State<MainScreen> {
   bool _migrationCompleted = false;
   Future<bool>? _migrationFuture;
   bool _hasStoredInsulina = false;
+  String _lastMedReminderSignature = '';
+  Set<String> _lastMedReminderIds = <String>{};
+  String _lastCitaReminderSignature = '';
+  Set<String> _lastCitaReminderIds = <String>{};
 
   void _irA(int i) => setState(() => _index = i);
+
+  String _medReminderSignature(List<Medicamento> meds) {
+    return meds
+        .map((m) => '${m.id}|${m.recordatorioActivo ? 1 : 0}|${m.horaRecordatorio}|${m.hora}|${m.dosis}|${m.nombre}|${m.diasSemana.join(",")}')
+        .join(';;');
+  }
+
+  Future<void> _syncMedicationReminders({bool force = false}) async {
+    final signature = _medReminderSignature(medicamentos);
+    final currentIds = medicamentos.map((m) => m.id).toSet();
+    final removedIds = _lastMedReminderIds.difference(currentIds);
+    if (!force && signature == _lastMedReminderSignature && removedIds.isEmpty) return;
+    _lastMedReminderSignature = signature;
+    _lastMedReminderIds = currentIds;
+    try {
+      for (final removed in removedIds) {
+        await MedicationNotificationService.instance.cancelMedicationReminders(removed);
+      }
+      for (final med in medicamentos) {
+        await MedicationNotificationService.instance.syncMedication(
+          id: med.id,
+          nombre: med.nombre,
+          dosis: med.dosis,
+          hora: med.hora,
+          horaRecordatorio: med.horaRecordatorio,
+          recordatorioActivo: med.recordatorioActivo,
+          diasSemana: med.diasSemana,
+        );
+      }
+    } catch (error, st) {
+      _logDart('No se pudieron sincronizar recordatorios de medicamentos', error, st);
+    }
+  }
+
+  String _citaReminderSignature(List<Cita> items) {
+    return items
+        .map((c) => '${c.id}|${c.recordatorioActivo ? 1 : 0}|${c.fechaISO}|${c.hora}|${c.minutosAntes}|${c.estado}|${c.titulo}|${c.lugar}')
+        .join(';;');
+  }
+
+  Future<void> _syncAppointmentReminders({bool force = false}) async {
+    final signature = _citaReminderSignature(citas);
+    final currentIds = citas.map((c) => c.id).toSet();
+    final removedIds = _lastCitaReminderIds.difference(currentIds);
+    if (!force && signature == _lastCitaReminderSignature && removedIds.isEmpty) return;
+    _lastCitaReminderSignature = signature;
+    _lastCitaReminderIds = currentIds;
+    try {
+      for (final removed in removedIds) {
+        await AppointmentNotificationService.instance.cancelForAppointment(removed);
+      }
+      for (final cita in citas) {
+        await AppointmentNotificationService.instance.syncAppointment(
+          id: cita.id,
+          titulo: cita.tituloMostrar,
+          lugar: cita.lugar,
+          fechaHora: cita.fechaHoraDateTime,
+          recordatorioActivo: cita.recordatorioActivo,
+          minutosAntes: cita.minutosAntes,
+          estado: cita.estado,
+        );
+      }
+    } catch (error, st) {
+      _logDart('No se pudieron sincronizar recordatorios de citas', error, st);
+    }
+  }
   double get saldo {
     double total = 0;
     for (final movimiento in movimientos) {
@@ -602,6 +960,8 @@ class _MainScreenState extends State<MainScreen> {
     });
     await _guardarTodo();
     _logDart('MainScreen._cargarTodo local data saved');
+    unawaited(_syncMedicationReminders());
+    unawaited(_syncAppointmentReminders());
 
     if (uid == null) return;
 
@@ -712,6 +1072,12 @@ class _MainScreenState extends State<MainScreen> {
       if (!mounted) return;
       setState(() { target..clear()..addAll(records); });
       await _guardarTodo();
+      if (collection == 'medicamentos') {
+        unawaited(_syncMedicationReminders());
+      }
+      if (collection == 'citas') {
+        unawaited(_syncAppointmentReminders());
+      }
     }, onError: (Object error) {
       debugPrint('Error sincronizando $collection: $error');
     });
@@ -754,7 +1120,7 @@ class _MainScreenState extends State<MainScreen> {
       SaludPage(glicemias: glicemias, presiones: presiones, onAddGlicemia: (record) => _agregarRegistro('glicemias', glicemias, record, primero: true), onAddPresion: (record) => _agregarRegistro('presiones', presiones, record, primero: true), onDeleteGlicemia: (i) => _eliminarRegistro('glicemias', glicemias, i), onDeletePresion: (i) => _eliminarRegistro('presiones', presiones, i), onEditGlicemia: (i, record) => _editarRegistro('glicemias', glicemias, i, record), onEditPresion: (i, record) => _editarRegistro('presiones', presiones, i, record)),
       MedicamentosPage(medicamentos: medicamentos, onAdd: (record) => _agregarRegistro('medicamentos', medicamentos, record), onToggle: (i) { if (i >= 0 && i < medicamentos.length) { _cambiar(() => medicamentos[i].tomado = !medicamentos[i].tomado); _guardarRegistro('medicamentos', medicamentos[i]); } }, onDelete: (i) => _eliminarRegistro('medicamentos', medicamentos, i), onEdit: (i, record) => _editarRegistro('medicamentos', medicamentos, i, record)),
       DineroPage(movimientos: movimientos, saldo: saldo, onAdd: (record) => _agregarRegistro('movimientos', movimientos, record, primero: true), onDelete: (i) => _eliminarRegistro('movimientos', movimientos, i), onEdit: (i, record) => _editarRegistro('movimientos', movimientos, i, record)),
-      ComprasPage(compras: compras, onAdd: (record) => _agregarRegistro('compras', compras, record), onToggle: (i) { if (i >= 0 && i < compras.length) { _cambiar(() => compras[i].comprado = !compras[i].comprado); _guardarRegistro('compras', compras[i]); } }, onDelete: (i) => _eliminarRegistro('compras', compras, i), onEdit: (i, record) => _editarRegistro('compras', compras, i, record)),
+      ComprasPage(compras: compras, onAdd: (record) => _agregarRegistro('compras', compras, record), onToggle: (i) { if (i >= 0 && i < compras.length) { final c = compras[i]; final now = DateTime.now().toIso8601String(); final updated = Compra(id: c.id, nombre: c.nombre, codigo: c.codigo, comprado: !c.comprado, cantidad: c.cantidad, unidad: c.unidad, precio: c.precio, categoria: c.categoria, nota: c.nota, fechaCreacion: c.fechaCreacion, compradoEn: !c.comprado ? now : c.compradoEn); _editarRegistro('compras', compras, i, updated); } }, onDelete: (i) => _eliminarRegistro('compras', compras, i), onEdit: (i, record) => _editarRegistro('compras', compras, i, record)),
       CitasPage(citas: citas, onAdd: (record) => _agregarRegistro('citas', citas, record), onDelete: (i) => _eliminarRegistro('citas', citas, i), onEdit: (i, record) => _editarRegistro('citas', citas, i, record)),
       PerfilPage(nombre: widget.nombre, emergencia: widget.emergencia, correo: widget.correo, onCambiarCorreo: widget.onCambiarCorreo, fotoPath: widget.fotoPath, onEditarNombre: widget.onEditarNombre, onCambiarEmergencia: widget.onCambiarEmergencia, onCambiarFoto: widget.onCambiarFoto),
     ];
@@ -783,73 +1149,1118 @@ class _SaludPageState extends State<SaludPage> with SingleTickerProviderStateMix
 }
 
 // ================= MEDICAMENTOS =================
-class MedicamentosPage extends StatelessWidget { final List<Medicamento> medicamentos; final Function(Medicamento) onAdd; final Function(int) onToggle; final Function(int) onDelete; final Function(int, Medicamento) onEdit; const MedicamentosPage({super.key, required this.medicamentos, required this.onAdd, required this.onToggle, required this.onDelete, required this.onEdit,});
-  Future<void> _escanear(BuildContext context) async { final codigo = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const ScanPage(titulo: 'Escanear Medicamento'),),); if (codigo == null || codigo.isEmpty) return; if (!context.mounted) return; final n = TextEditingController(text: 'Medicamento $codigo'); final d = TextEditingController(); final h = TextEditingController(); showDialog(context: context, builder: (_) => AlertDialog(title: const Text('Medicamento Escaneado'), content: Column(mainAxisSize: MainAxisSize.min, children: [Text('Código: $codigo', style: const TextStyle(fontWeight: FontWeight.bold)), const SizedBox(height: 12), TextField(controller: n, decoration: const InputDecoration(labelText: 'Nombre del medicamento', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: d, decoration: const InputDecoration(labelText: 'Dosis Ej: 500mg', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: h, decoration: const InputDecoration(labelText: 'Hora Ej: 7:00 AM', border: OutlineInputBorder(),),),],), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (n.text.isNotEmpty) { onAdd(Medicamento(nombre: n.text, dosis: d.text, hora: h.text, codigo: codigo,)); Navigator.pop(context); } }, child: const Text('Guardar'),),],),); }
-  void _agregarManual(BuildContext context) { final n = TextEditingController(); final d = TextEditingController(); final h = TextEditingController(); showDialog(context: context, builder: (_) => AlertDialog(title: const Text('Nuevo Medicamento'), content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: n, decoration: const InputDecoration(labelText: 'Nombre Ej: Metformina', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: d, decoration: const InputDecoration(labelText: 'Dosis Ej: 500mg', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: h, decoration: const InputDecoration(labelText: 'Hora Ej: 7:00 AM', border: OutlineInputBorder(),),),],), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (n.text.isNotEmpty) { onAdd(Medicamento(nombre: n.text, dosis: d.text, hora: h.text)); Navigator.pop(context); } }, child: const Text('Guardar'),),],),); }
-  void _editar(BuildContext context, int i) { final m = medicamentos[i]; final n = TextEditingController(text: m.nombre); final d = TextEditingController(text: m.dosis); final h = TextEditingController(text: m.hora); showDialog(context: context, builder: (_) => AlertDialog(title: const Text('Editar Medicamento'), content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: n, decoration: const InputDecoration(labelText: 'Nombre', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: d, decoration: const InputDecoration(labelText: 'Dosis', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: h, decoration: const InputDecoration(labelText: 'Hora', border: OutlineInputBorder(),),),],), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (n.text.isNotEmpty) { onEdit(i, Medicamento(nombre: n.text, dosis: d.text, hora: h.text, codigo: m.codigo, tomado: m.tomado)); Navigator.pop(context); } }, child: const Text('Guardar cambios'),),],),); }
-  @override Widget build(BuildContext context) { return Scaffold(appBar: AppBar(title: const Text('Medicamentos'), actions: [IconButton(icon: const Icon(Icons.qr_code_scanner), tooltip: 'Escanear medicamento', onPressed: () => _escanear(context),),],), floatingActionButton: Column(mainAxisSize: MainAxisSize.min, children: [FloatingActionButton(heroTag: 'scan_med', onPressed: () => _escanear(context), backgroundColor: Colors.blue, foregroundColor: Colors.white, tooltip: 'Escanear producto', child: const Icon(Icons.qr_code_scanner),), const SizedBox(height: 10), FloatingActionButton(heroTag: 'add_med', onPressed: () => _agregarManual(context), backgroundColor: uvidaGreen, foregroundColor: Colors.white, child: const Icon(Icons.add),),],), body: medicamentos.isEmpty ? const Center(child: Padding(padding: EdgeInsets.all(20), child: Text('Sin medicamentos.\nToque + para agregar o el botón azul para ESCANEAR.', textAlign: TextAlign.center, style: TextStyle(fontSize: 16),),),) : ListView.builder(itemCount: medicamentos.length, itemBuilder: (c, i) { final m = medicamentos[i]; return Card(margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6,), child: ListTile(leading: Checkbox(value: m.tomado, onChanged: (_) => onToggle(i),), title: Text(m.nombre, style: TextStyle(fontWeight: FontWeight.bold, decoration: m.tomado ? TextDecoration.lineThrough : null,),), subtitle: Text('${m.dosis} • ${m.hora} • ${m.tomado ? "Tomado ✓" : "Pendiente"}${m.codigo.isNotEmpty ? "\nCódigo: ${m.codigo}" : ""}'), trailing: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(icon: const Icon(Icons.edit, color: Colors.blue), onPressed: () => _editar(context, i),), IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => onDelete(i),),],),),); },),); }
+class MedicamentosPage extends StatelessWidget {
+  final List<Medicamento> medicamentos;
+  final Function(Medicamento) onAdd;
+  final Function(int) onToggle;
+  final Function(int) onDelete;
+  final Function(int, Medicamento) onEdit;
+  const MedicamentosPage({super.key, required this.medicamentos, required this.onAdd, required this.onToggle, required this.onDelete, required this.onEdit});
+
+  static const List<String> _dias = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+
+  Future<void> _mostrarFormulario(BuildContext context, {Medicamento? existente, String codigoInicial = ''}) async {
+    final n = TextEditingController(text: existente?.nombre ?? (codigoInicial.isNotEmpty ? 'Medicamento $codigoInicial' : ''));
+    final d = TextEditingController(text: existente?.dosis ?? '');
+    final h = TextEditingController(text: existente?.hora ?? '');
+    bool recordatorioActivo = existente?.recordatorioActivo ?? false;
+    String horaRecordatorio = existente?.horaRecordatorio ?? '';
+    List<int> diasSemana = List<int>.from(existente?.diasSemana ?? <int>[1, 2, 3, 4, 5, 6, 7]);
+    TimeOfDay? horaSel;
+    final parsed = MedicationNotificationService.parseHora(horaRecordatorio.isNotEmpty ? horaRecordatorio : h.text);
+    if (parsed != null) {
+      final hs = TimeOfDay(hour: parsed.$1, minute: parsed.$2);
+      horaSel = hs;
+      horaRecordatorio = MedicationNotificationService.formatHora(hs.hour, hs.minute);
+      if (h.text.trim().isEmpty) h.text = _formatoHoraAmPm(hs);
+    }
+
+    final resultado = await showDialog<Medicamento>(
+      context: context,
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setS) {
+          String textoHora() {
+            final hs = horaSel;
+            if (hs == null) return 'Elegir hora del recordatorio';
+            return 'Hora: ${_formatoHoraAmPm(hs)} (24h ${MedicationNotificationService.formatHora(hs.hour, hs.minute)})';
+          }
+
+          return AlertDialog(
+            title: Text(existente == null ? (codigoInicial.isNotEmpty ? 'Medicamento Escaneado' : 'Nuevo Medicamento') : 'Editar Medicamento'),
+            content: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (codigoInicial.isNotEmpty) Text('Código: $codigoInicial', style: const TextStyle(fontWeight: FontWeight.bold)),
+                if (codigoInicial.isNotEmpty) const SizedBox(height: 12),
+                TextField(controller: n, decoration: const InputDecoration(labelText: 'Nombre del medicamento', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: d, decoration: const InputDecoration(labelText: 'Dosis Ej: 500mg', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: h, decoration: const InputDecoration(labelText: 'Hora (texto) Ej: 7:00 AM', border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Activar recordatorio'),
+                  subtitle: Text(MedicationNotificationService.instance.supportsReminders
+                      ? 'Notificación local en este dispositivo'
+                      : 'No disponible en esta plataforma'),
+                  value: recordatorioActivo,
+                  onChanged: (v) => setS(() => recordatorioActivo = v),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.access_time),
+                  title: Text(textoHora()),
+                  subtitle: horaSel == null
+                      ? const Text('Seleccione AM o PM antes de guardar')
+                      : Text('Vista previa: ${_formatoHoraAmPm(horaSel!)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+                  onTap: () async {
+                    final picked = await showTimePicker(
+                      context: ctx,
+                      initialTime: horaSel ?? const TimeOfDay(hour: 7, minute: 0),
+                      builder: (context, child) => MediaQuery(
+                        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: false),
+                        child: child!,
+                      ),
+                    );
+                    if (picked != null) {
+                      setS(() {
+                        horaSel = picked;
+                        horaRecordatorio = MedicationNotificationService.formatHora(picked.hour, picked.minute);
+                        h.text = _formatoHoraAmPm(picked); // muestra AM/PM claramente
+                      });
+                    }
+                  },
+                ),
+                const Align(alignment: Alignment.centerLeft, child: Text('Días de repetición', style: TextStyle(fontWeight: FontWeight.bold))),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 2,
+                  children: List.generate(7, (i) {
+                    final day = i + 1;
+                    final selected = diasSemana.contains(day);
+                    return FilterChip(
+                      label: Text(_dias[i]),
+                      selected: selected,
+                      onSelected: (v) => setS(() {
+                        if (v) {
+                          if (!diasSemana.contains(day)) diasSemana.add(day);
+                        } else {
+                          diasSemana.remove(day);
+                        }
+                        diasSemana.sort();
+                      }),
+                    );
+                  }),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Los recordatorios se programan localmente en este dispositivo (Android/iOS). La sincronización de datos no crea notificaciones duplicadas.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+              ]),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+              ElevatedButton(
+                onPressed: () {
+                  if (n.text.trim().isEmpty) return;
+                  if (recordatorioActivo && horaSel == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Elija la hora del recordatorio o desactive el recordatorio.')));
+                    return;
+                  }
+                  final hs = horaSel;
+                  final med = Medicamento(
+                    id: existente?.id,
+                    nombre: n.text.trim(),
+                    dosis: d.text.trim(),
+                    hora: h.text.trim(),
+                    codigo: existente?.codigo ?? codigoInicial,
+                    tomado: existente?.tomado ?? false,
+                    recordatorioActivo: recordatorioActivo && hs != null,
+                    horaRecordatorio: hs == null ? '' : MedicationNotificationService.formatHora(hs.hour, hs.minute),
+                    diasSemana: diasSemana.isEmpty ? <int>[1, 2, 3, 4, 5, 6, 7] : List<int>.from(diasSemana),
+                  );
+                  Navigator.pop(ctx, med);
+                },
+                child: Text(existente == null ? 'Guardar' : 'Guardar cambios'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (resultado == null) return;
+    MedicationNotificationResult? notifResult;
+    if (existente == null) {
+      onAdd(resultado);
+      notifResult = await MedicationNotificationService.instance.syncMedication(
+        id: resultado.id, nombre: resultado.nombre, dosis: resultado.dosis, hora: resultado.hora,
+        horaRecordatorio: resultado.horaRecordatorio, recordatorioActivo: resultado.recordatorioActivo, diasSemana: resultado.diasSemana,
+      );
+    } else {
+      final idx = medicamentos.indexWhere((m) => m.id == existente.id);
+      if (idx >= 0) {
+        onEdit(idx, resultado);
+        notifResult = await MedicationNotificationService.instance.syncMedication(
+          id: resultado.id, nombre: resultado.nombre, dosis: resultado.dosis, hora: resultado.hora,
+          horaRecordatorio: resultado.horaRecordatorio, recordatorioActivo: resultado.recordatorioActivo, diasSemana: resultado.diasSemana,
+        );
+      }
+    }
+    if (notifResult != null && context.mounted) {
+      final ok = notifResult.ok;
+      final msg = notifResult.message;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok ? msg : 'Recordatorio no confirmado: $msg')));
+    }
+  }
+
+  Future<void> _escanear(BuildContext context) async {
+    final codigo = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const ScanPage(titulo: 'Escanear Medicamento')));
+    if (codigo == null || codigo.isEmpty) return;
+    if (!context.mounted) return;
+    await _mostrarFormulario(context, codigoInicial: codigo);
+  }
+
+  Future<void> _agregarManual(BuildContext context) async {
+    await _mostrarFormulario(context);
+  }
+
+  Future<void> _editar(BuildContext context, int i) async {
+    await _mostrarFormulario(context, existente: medicamentos[i]);
+  }
+
+  Future<void> _eliminar(BuildContext context, int i) async {
+    final med = medicamentos[i];
+    await MedicationNotificationService.instance.cancelMedicationReminders(med.id);
+    onDelete(i);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Medicamentos'), actions: [
+        IconButton(icon: const Icon(Icons.qr_code_scanner), tooltip: 'Escanear medicamento', onPressed: () => _escanear(context)),
+      ]),
+      floatingActionButton: Column(mainAxisSize: MainAxisSize.min, children: [
+        FloatingActionButton(heroTag: 'scan_med', onPressed: () => _escanear(context), backgroundColor: Colors.blue, foregroundColor: Colors.white, tooltip: 'Escanear producto', child: const Icon(Icons.qr_code_scanner)),
+        const SizedBox(height: 10),
+        FloatingActionButton(heroTag: 'add_med', onPressed: () => _agregarManual(context), backgroundColor: uvidaGreen, foregroundColor: Colors.white, child: const Icon(Icons.add)),
+      ]),
+      body: medicamentos.isEmpty
+          ? const Center(child: Padding(padding: EdgeInsets.all(20), child: Text('Sin medicamentos.\nToque + para agregar o el botón azul para ESCANEAR.', textAlign: TextAlign.center, style: TextStyle(fontSize: 16))))
+          : ListView.builder(
+              itemCount: medicamentos.length,
+              itemBuilder: (c, i) {
+                final m = medicamentos[i];
+                final dias = (m.diasSemana.length == 7) ? 'Todos los días' : m.diasSemana.map((d) => _dias[d - 1]).join(', ');
+                final horaMostrar = m.horaRecordatorio.isNotEmpty ? _horaAmPmDesde24(m.horaRecordatorio) : m.hora;
+                final recordatorio = m.recordatorioActivo && horaMostrar.isNotEmpty
+                    ? '🔔 $horaMostrar ($dias)'
+                    : 'Sin recordatorio';
+                return Card(
+                  margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  child: ListTile(
+                    leading: Checkbox(value: m.tomado, onChanged: (_) => onToggle(i)),
+                    title: Text(m.nombre, style: TextStyle(fontWeight: FontWeight.bold, decoration: m.tomado ? TextDecoration.lineThrough : null)),
+                    subtitle: Text('${m.dosis} • ${m.hora} • ${m.tomado ? "Tomado ✓" : "Pendiente"}\n$recordatorio${m.codigo.isNotEmpty ? "\nCódigo: ${m.codigo}" : ""}'),
+                    isThreeLine: true,
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(icon: const Icon(Icons.edit, color: Colors.blue), onPressed: () => _editar(context, i)),
+                      IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => _eliminar(context, i)),
+                    ]),
+                  ),
+                );
+              },
+            ),
+    );
+  }
 }
 
 // ================= DINERO =================
-class DineroPage extends StatelessWidget { final List<Movimiento> movimientos; final double saldo; final Function(Movimiento) onAdd; final Function(int) onDelete; final Function(int, Movimiento) onEdit; const DineroPage({super.key, required this.movimientos, required this.saldo, required this.onAdd, required this.onDelete, required this.onEdit,});
-  void _editar(BuildContext context, int i) { final mv = movimientos[i]; final c = TextEditingController(text: mv.concepto); final m = TextEditingController(text: mv.monto.toStringAsFixed(0)); bool ingreso = mv.esIngreso; showDialog(context: context, builder: (_) => StatefulBuilder(builder: (ctx, setS) => AlertDialog(title: const Text('Editar Movimiento'), content: Column(mainAxisSize: MainAxisSize.min, children: [Row(children: [Expanded(child: ChoiceChip(label: const Text('Ingreso'), selected: ingreso, onSelected: (_) => setS(() => ingreso = true),),), const SizedBox(width: 8), Expanded(child: ChoiceChip(label: const Text('Gasto'), selected: !ingreso, onSelected: (_) => setS(() => ingreso = false),),),],), const SizedBox(height: 12), TextField(controller: c, decoration: const InputDecoration(labelText: 'Concepto', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: m, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Monto ₡', border: OutlineInputBorder(),),),],), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (c.text.isNotEmpty && m.text.isNotEmpty) { onEdit(i, Movimiento(concepto: c.text, monto: double.tryParse(m.text) ?? mv.monto, esIngreso: ingreso, fecha: mv.fecha)); Navigator.pop(context); } }, child: const Text('Guardar cambios'),),],),),); }
-  @override Widget build(BuildContext context) { return Scaffold(appBar: AppBar(title: const Text('Dinero')), floatingActionButton: FloatingActionButton(onPressed: () { final c = TextEditingController(); final m = TextEditingController(); bool ingreso = true; showDialog(context: context, builder: (_) => StatefulBuilder(builder: (ctx, setS) => AlertDialog(title: const Text('Nuevo Movimiento'), content: Column(mainAxisSize: MainAxisSize.min, children: [Row(children: [Expanded(child: ChoiceChip(label: const Text('Ingreso'), selected: ingreso, onSelected: (_) => setS(() => ingreso = true),),), const SizedBox(width: 8), Expanded(child: ChoiceChip(label: const Text('Gasto'), selected: !ingreso, onSelected: (_) => setS(() => ingreso = false),),),],), const SizedBox(height: 12), TextField(controller: c, decoration: const InputDecoration(labelText: 'Concepto Ej: Pensión', border: OutlineInputBorder(),),), const SizedBox(height: 10), TextField(controller: m, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Monto ₡ Ej: 50000', border: OutlineInputBorder(),),),],), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (c.text.isNotEmpty && m.text.isNotEmpty) { onAdd(Movimiento(concepto: c.text, monto: double.tryParse(m.text) ?? 0, esIngreso: ingreso, fecha: '${DateTime.now().day}/${DateTime.now().month}',)); Navigator.pop(context); } }, child: const Text('Guardar'),),],),),); }, backgroundColor: uvidaGreen, foregroundColor: Colors.white, child: const Icon(Icons.add),), body: Column(children: [Container(margin: const EdgeInsets.all(16), padding: const EdgeInsets.all(20), width: double.infinity, decoration: BoxDecoration(color: uvidaGreen, borderRadius: BorderRadius.circular(16),), child: Column(children: [const Text('Saldo Actual', style: TextStyle(color: Colors.white70),), Text('₡${saldo.toStringAsFixed(0)}', style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.bold,),),],),), Expanded(child: movimientos.isEmpty ? const Center(child: Text('Sin movimientos.\nToque + para agregar ingreso o gasto.', textAlign: TextAlign.center,),) : ListView.builder(itemCount: movimientos.length, itemBuilder: (c, i) { final mv = movimientos[i]; return Card(margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4,), child: ListTile(leading: CircleAvatar(backgroundColor: mv.esIngreso ? Colors.green.withOpacity(0.15) : Colors.red.withOpacity(0.15), child: Icon(mv.esIngreso ? Icons.arrow_upward : Icons.arrow_downward, color: mv.esIngreso ? Colors.green : Colors.red,),), title: Text(mv.concepto, style: const TextStyle(fontWeight: FontWeight.bold),), subtitle: Text(mv.fecha), trailing: Row(mainAxisSize: MainAxisSize.min, children: [Text('${mv.esIngreso ? "+" : "-"}₡${mv.monto.toStringAsFixed(0)}', style: TextStyle(fontWeight: FontWeight.bold, color: mv.esIngreso ? Colors.green : Colors.red,),), IconButton(icon: const Icon(Icons.edit, color: Colors.blue, size: 20), onPressed: () => _editar(context, i),), IconButton(icon: const Icon(Icons.delete_outline, size: 20,), onPressed: () => onDelete(i),),],),),); },),),],),); }
+
+class DineroPage extends StatefulWidget {
+  final List<Movimiento> movimientos;
+  final double saldo;
+  final Function(Movimiento) onAdd;
+  final Function(int) onDelete;
+  final Function(int, Movimiento) onEdit;
+  const DineroPage({super.key, required this.movimientos, required this.saldo, required this.onAdd, required this.onDelete, required this.onEdit});
+  @override
+  State<DineroPage> createState() => _DineroPageState();
 }
 
+class _DineroPageState extends State<DineroPage> {
+  static const List<String> _catsIngreso = ['Salario', 'Pensión', 'Ayuda familiar', 'Negocio', 'Ofrendas', 'Otros'];
+  static const List<String> _catsGasto = ['Alimentación', 'Vivienda', 'Servicios públicos', 'Salud', 'Medicamentos', 'Transporte', 'Educación', 'Deudas', 'Compras', 'Otros'];
+  static const List<String> _conceptosIngreso = ['Salario quincenal', 'Pensión', 'Ofrendas', 'Ayuda familiar', 'Ventas del negocio', 'Otros ingresos'];
+  static const List<String> _conceptosGasto = ['Alimentación', 'Pago de electricidad', 'Pago de agua', 'Internet', 'Medicamentos', 'Citas médicas', 'Transporte', 'Vivienda', 'Otros gastos'];
+
+  late int _mesSel;
+  late int _anioSel;
+  String _tipoFiltro = 'todos'; // todos|ingreso|gasto
+  String _categoriaFiltro = 'Todas';
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _mesSel = now.month;
+    _anioSel = now.year;
+  }
+
+  double _parseMonto(String v) {
+    var t = v.trim().replaceAll('₡', '').replaceAll(' ', '');
+    if (t.isEmpty) return double.nan;
+    // acepta coma o punto decimal; si hay ambos, asume el último como decimal
+    final hasComma = t.contains(',');
+    final hasDot = t.contains('.');
+    if (hasComma && hasDot) {
+      if (t.lastIndexOf(',') > t.lastIndexOf('.')) {
+        t = t.replaceAll('.', '').replaceAll(',', '.');
+      } else {
+        t = t.replaceAll(',', '');
+      }
+    } else if (hasComma) {
+      t = t.replaceAll(',', '.');
+    }
+    return double.tryParse(t) ?? double.nan;
+  }
+
+  String _fmtFechaCorta(DateTime d) => '${d.day}/${d.month}/${d.year}';
+  String _fmtMes(int m, int y) {
+    const meses = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+    return '${meses[m - 1]} $y';
+  }
+
+  DateTime? _fechaDe(Movimiento mv) => mv.fechaDate;
+
+  String _labelFecha(Movimiento mv) {
+    final d = _fechaDe(mv);
+    if (d != null) return _fmtFechaCorta(d);
+    if (mv.fecha.isNotEmpty) return '${mv.fecha} (sin año)';
+    return 'Sin fecha';
+  }
+
+  bool _enMesSeleccionado(Movimiento mv) {
+    final d = _fechaDe(mv);
+    if (d == null) return false; // no inventar año
+    return d.month == _mesSel && d.year == _anioSel;
+  }
+
+  List<String> _categoriasPara(bool ingreso, {String? actual}) {
+    final base = List<String>.from(ingreso ? _catsIngreso : _catsGasto);
+    if (actual != null && actual.trim().isNotEmpty && !base.contains(actual.trim())) {
+      base.insert(base.length - 1, actual.trim()); // conserva personalizada
+    }
+    return base;
+  }
+
+  Future<void> _mostrarForm({Movimiento? existente, int? index}) async {
+    final c = TextEditingController(text: existente?.concepto ?? '');
+    final m = TextEditingController(text: existente == null ? '' : (existente.monto % 1 == 0 ? existente.monto.toStringAsFixed(0) : existente.monto.toString()));
+    final notaC = TextEditingController(text: existente?.nota ?? '');
+    bool ingreso = existente?.esIngreso ?? true;
+    DateTime? fechaSel = existente?.fechaDate ?? DateTime.now();
+    // para registros antiguos dd/mm sin año, no preseleccionar fecha inventada
+    if (existente != null && existente.fechaISO.isEmpty && existente.fechaDate == null) {
+      fechaSel = null;
+    }
+    String categoriaSel = (existente?.categoria ?? '').trim();
+    String conceptoSel = (existente?.concepto ?? '').trim();
+    bool conceptoOtro = false;
+    // determinar si el concepto existente es personalizado
+    final conceptosIniciales = ingreso ? _conceptosIngreso : _conceptosGasto;
+    if (conceptoSel.isNotEmpty && !conceptosIniciales.contains(conceptoSel)) {
+      conceptoOtro = true;
+    } else if (conceptoSel.isEmpty) {
+      conceptoSel = '';
+    }
+    String? errorMonto;
+    String? errorConcepto;
+
+    final res = await showDialog<Movimiento>(
+      context: context,
+      builder: (_) => StatefulBuilder(builder: (ctx, setS) {
+        final cats = _categoriasPara(ingreso, actual: categoriaSel.isNotEmpty ? categoriaSel : null);
+        if (categoriaSel.isNotEmpty && !cats.contains(categoriaSel)) categoriaSel = '';
+        final conceptos = ingreso ? _conceptosIngreso : _conceptosGasto;
+        final conceptoDropdownValue = conceptoOtro ? '__OTRO__' : (conceptos.contains(conceptoSel) ? conceptoSel : (conceptoSel.isEmpty ? '' : '__OTRO__'));
+        if (conceptoDropdownValue == '__OTRO__') conceptoOtro = true;
+        return AlertDialog(
+          title: Text(existente == null ? 'Nuevo movimiento' : 'Editar movimiento'),
+          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [
+              Expanded(child: ChoiceChip(label: const Text('Ingreso'), selected: ingreso, onSelected: (_) => setS(() {
+                ingreso = true;
+                if (categoriaSel.isNotEmpty && !_categoriasPara(true, actual: categoriaSel).contains(categoriaSel)) categoriaSel = '';
+                final nuevos = _conceptosIngreso;
+                if (!conceptoOtro && conceptoSel.isNotEmpty && !nuevos.contains(conceptoSel)) { conceptoOtro = true; }
+                if (!conceptoOtro && conceptoSel.isNotEmpty && !nuevos.contains(conceptoSel)) conceptoSel = '';
+              }))),
+              const SizedBox(width: 8),
+              Expanded(child: ChoiceChip(label: const Text('Gasto'), selected: !ingreso, onSelected: (_) => setS(() {
+                ingreso = false;
+                if (categoriaSel.isNotEmpty && !_categoriasPara(false, actual: categoriaSel).contains(categoriaSel)) categoriaSel = '';
+                final nuevos = _conceptosGasto;
+                if (!conceptoOtro && conceptoSel.isNotEmpty && !nuevos.contains(conceptoSel)) { conceptoOtro = true; }
+              }))),
+            ]),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: conceptoDropdownValue,
+              isExpanded: true,
+              decoration: InputDecoration(labelText: 'Concepto', border: const OutlineInputBorder(), errorText: errorConcepto),
+              items: <DropdownMenuItem<String>>[
+                const DropdownMenuItem<String>(value: '', child: Text('Seleccione un concepto')),
+                ...conceptos.map((k) => DropdownMenuItem<String>(value: k, child: Text(k))),
+                const DropdownMenuItem<String>(value: '__OTRO__', child: Text('Otro (escribir...)')),
+              ],
+              onChanged: (v) => setS(() {
+                if (v == '__OTRO__') {
+                  conceptoOtro = true;
+                  conceptoSel = c.text.trim();
+                } else {
+                  conceptoOtro = false;
+                  conceptoSel = v ?? '';
+                  c.text = conceptoSel;
+                  errorConcepto = null;
+                }
+              }),
+            ),
+            if (conceptoOtro) ...[
+              const SizedBox(height: 10),
+              TextField(
+                controller: c,
+                decoration: const InputDecoration(labelText: 'Concepto personalizado', border: OutlineInputBorder()),
+                onChanged: (_) => setS(() => errorConcepto = null),
+              ),
+            ],
+            const SizedBox(height: 10),
+            TextField(
+              controller: m,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(labelText: 'Monto ₡', border: const OutlineInputBorder(), errorText: errorMonto, helperText: 'Use coma o punto decimal'),
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              value: categoriaSel.isEmpty ? '' : (cats.contains(categoriaSel) ? categoriaSel : ''),
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Categoría', border: OutlineInputBorder()),
+              items: <DropdownMenuItem<String>>[
+                const DropdownMenuItem<String>(value: '', child: Text('Sin categoría')),
+                ...cats.map((cat) => DropdownMenuItem<String>(value: cat, child: Text(cat))),
+              ],
+              onChanged: (v) => setS(() => categoriaSel = v ?? ''),
+            ),
+            const SizedBox(height: 10),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.calendar_today),
+              title: Text(fechaSel == null ? 'Seleccionar fecha' : 'Fecha: ${_fmtFechaCorta(fechaSel!)}'),
+              subtitle: (existente != null && existente.fechaISO.isEmpty && existente.fechaDate == null && existente.fecha.isNotEmpty)
+                  ? Text('Fecha antigua conservada: ${existente.fecha} (sin año confirmado)')
+                  : null,
+              trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+              onTap: () async {
+                final now = DateTime.now();
+                final picked = await showDatePicker(
+                  context: ctx,
+                  initialDate: fechaSel ?? DateTime(now.year, now.month, now.day),
+                  firstDate: DateTime(2000),
+                  lastDate: DateTime(2100),
+                  locale: const Locale('es'),
+                );
+                if (picked != null) setS(() => fechaSel = DateTime(picked.year, picked.month, picked.day));
+              },
+            ),
+            const SizedBox(height: 10),
+            TextField(controller: notaC, decoration: const InputDecoration(labelText: 'Nota (opcional)', border: OutlineInputBorder())),
+          ])),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+            ElevatedButton(onPressed: () {
+              final concepto = (conceptoOtro ? c.text.trim() : conceptoSel.trim());
+              final monto = _parseMonto(m.text);
+              if (concepto.isEmpty) {
+                setS(() => errorConcepto = 'Seleccione o escriba un concepto');
+                return;
+              }
+              if (monto.isNaN || monto <= 0) {
+                setS(() => errorMonto = 'Ingrese un monto válido mayor a 0');
+                return;
+              }
+              final fechaISO = fechaSel == null ? '' : '${fechaSel!.year.toString().padLeft(4, '0')}-${fechaSel!.month.toString().padLeft(2, '0')}-${fechaSel!.day.toString().padLeft(2, '0')}';
+              final fechaMostrar = fechaSel != null ? _fmtFechaCorta(fechaSel!) : (existente?.fecha ?? '');
+              Navigator.pop(ctx, Movimiento(
+                id: existente?.id,
+                concepto: concepto,
+                monto: monto,
+                esIngreso: ingreso,
+                fecha: fechaMostrar,
+                categoria: categoriaSel.trim(),
+                nota: notaC.text.trim(),
+                fechaISO: fechaISO,
+              ));
+            }, child: const Text('Guardar')),
+          ],
+        );
+      }),
+    );
+    if (res == null) return;
+    if (existente == null) {
+      widget.onAdd(res);
+    } else if (index != null) {
+      widget.onEdit(index, res);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final movs = widget.movimientos;
+    final mesesDisponibles = <int>{for (var i = 1; i <= 12; i++) i};
+    final aniosDisponibles = <int>[for (var y = 2000; y <= 2100; y++) y];
+    if (!aniosDisponibles.contains(_anioSel)) _anioSel = DateTime.now().year;
+
+    final categoriasFiltro = <String>{'Todas', ...movs.map((m) => m.categoria.trim()).where((c) => c.isNotEmpty)}.toList();
+
+    final filtrados = <MapEntry<int, Movimiento>>[];
+    for (var i = 0; i < movs.length; i++) {
+      final mv = movs[i];
+      if (_tipoFiltro == 'ingreso' && !mv.esIngreso) continue;
+      if (_tipoFiltro == 'gasto' && mv.esIngreso) continue;
+      if (_categoriaFiltro != 'Todas' && mv.categoria.trim() != _categoriaFiltro) continue;
+      // filtro mes/año: si hay fecha conocida se filtra; si no hay fecha conocida, solo se muestra en modo "Todos los meses" NO (no inventar) => se excluye de mes específico
+      if (!_enMesSeleccionado(mv)) continue;
+      filtrados.add(MapEntry(i, mv));
+    }
+    filtrados.sort((a, b) {
+      final da = _fechaDe(a.value);
+      final db = _fechaDe(b.value);
+      if (da != null && db != null) return db.compareTo(da);
+      if (da != null) return -1;
+      if (db != null) return 1;
+      return 0;
+    });
+
+    // Resumen mensual seleccionado (solo fechas con año conocido)
+    double ingresosMes = 0;
+    double gastosMes = 0;
+    for (final mv in movs) {
+      if (!_enMesSeleccionado(mv)) continue;
+      if (mv.esIngreso) ingresosMes += mv.monto; else gastosMes += mv.monto;
+    }
+    final balanceMes = ingresosMes - gastosMes;
+
+    // Totales generales
+    double ingresosTotal = 0;
+    double gastosTotal = 0;
+    for (final mv in movs) {
+      if (mv.esIngreso) ingresosTotal += mv.monto; else gastosTotal += mv.monto;
+    }
+
+    final antiguosSinAnio = movs.where((m) => _fechaDe(m) == null).length;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Dinero')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => _mostrarForm(),
+        backgroundColor: uvidaGreen,
+        foregroundColor: Colors.white,
+        child: const Icon(Icons.add),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 90),
+        children: [
+          Container(
+            margin: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: uvidaGreen, borderRadius: BorderRadius.circular(16)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Saldo actual', style: TextStyle(color: Colors.white70)),
+              Text('₡${widget.saldo.toStringAsFixed(0)}', style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              Text('Ingresos totales: ₡${ingresosTotal.toStringAsFixed(0)}  •  Gastos totales: ₡${gastosTotal.toStringAsFixed(0)}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(children: [
+              Expanded(child: DropdownButtonFormField<int>(
+                value: _mesSel,
+                decoration: const InputDecoration(labelText: 'Mes', border: OutlineInputBorder()),
+                items: mesesDisponibles.map((m) => DropdownMenuItem(value: m, child: Text(_fmtMes(m, _anioSel)))).toList(),
+                onChanged: (v) => setState(() => _mesSel = v ?? _mesSel),
+              )),
+              const SizedBox(width: 8),
+              Expanded(child: DropdownButtonFormField<int>(
+                value: aniosDisponibles.contains(_anioSel) ? _anioSel : aniosDisponibles.last,
+                decoration: const InputDecoration(labelText: 'Año', border: OutlineInputBorder()),
+                items: aniosDisponibles.map((y) => DropdownMenuItem(value: y, child: Text('$y'))).toList(),
+                onChanged: (v) => setState(() => _anioSel = v ?? _anioSel),
+              )),
+            ]),
+          ),
+          Container(
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: temaUvida(temaUvidaNotifier.value).cardColor, borderRadius: BorderRadius.circular(14)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Resumen ${_fmtMes(_mesSel, _anioSel)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 6),
+              Text('Ingresos: ₡${ingresosMes.toStringAsFixed(0)}'),
+              Text('Gastos: ₡${gastosMes.toStringAsFixed(0)}'),
+              Text('Balance del mes: ₡${balanceMes.toStringAsFixed(0)}', style: TextStyle(fontWeight: FontWeight.bold, color: balanceMes >= 0 ? Colors.green : Colors.red)),
+              if (antiguosSinAnio > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text('Hay $antiguosSinAnio movimiento(s) antiguo(s) sin año confirmado. Se conservan, pero no se asignan a un mes inventado.', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                ),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(spacing: 8, runSpacing: 8, children: [
+              ChoiceChip(label: const Text('Todos'), selected: _tipoFiltro == 'todos', onSelected: (_) => setState(() => _tipoFiltro = 'todos')),
+              ChoiceChip(label: const Text('Ingresos'), selected: _tipoFiltro == 'ingreso', onSelected: (_) => setState(() => _tipoFiltro = 'ingreso')),
+              ChoiceChip(label: const Text('Gastos'), selected: _tipoFiltro == 'gasto', onSelected: (_) => setState(() => _tipoFiltro = 'gasto')),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: DropdownButtonFormField<String>(
+              value: categoriasFiltro.contains(_categoriaFiltro) ? _categoriaFiltro : 'Todas',
+              decoration: const InputDecoration(labelText: 'Filtrar por categoría', border: OutlineInputBorder()),
+              items: categoriasFiltro.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+              onChanged: (v) => setState(() => _categoriaFiltro = v ?? 'Todas'),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 10, 16, 4),
+            child: Text('Historial del mes seleccionado', style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
+          if (filtrados.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: Text('No hay movimientos para este filtro/mes.\nLos movimientos antiguos sin año se conservan y aparecen en los datos, pero no se asignan a un mes inventado.', textAlign: TextAlign.center)),
+            )
+          else
+            ...filtrados.map((entry) {
+              final i = entry.key;
+              final mv = entry.value;
+              final detalles = <String>[
+                _labelFecha(mv),
+                if (mv.categoria.trim().isNotEmpty) mv.categoria.trim(),
+                if (mv.nota.trim().isNotEmpty) mv.nota.trim(),
+              ];
+              return Card(
+                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: mv.esIngreso ? Colors.green.withOpacity(0.15) : Colors.red.withOpacity(0.15),
+                    child: Icon(mv.esIngreso ? Icons.arrow_upward : Icons.arrow_downward, color: mv.esIngreso ? Colors.green : Colors.red),
+                  ),
+                  title: Text(mv.concepto, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(detalles.join(' • ')),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text('${mv.esIngreso ? '+' : '-'}₡${mv.monto.toStringAsFixed(0)}', style: TextStyle(fontWeight: FontWeight.bold, color: mv.esIngreso ? Colors.green : Colors.red)),
+                    IconButton(icon: const Icon(Icons.edit, color: Colors.blue, size: 20), onPressed: () => _mostrarForm(existente: mv, index: i)),
+                    IconButton(icon: const Icon(Icons.delete_outline, size: 20), onPressed: () => widget.onDelete(i)),
+                  ]),
+                ),
+              );
+            }),
+          if (antiguosSinAnio > 0) ...[
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 14, 16, 4),
+              child: Text('Registros antiguos (sin año confirmado)', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            ...movs.asMap().entries.where((e) => _fechaDe(e.value) == null).map((entry) {
+              final i = entry.key;
+              final mv = entry.value;
+              return Card(
+                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: ListTile(
+                  leading: const CircleAvatar(child: Icon(Icons.history)),
+                  title: Text(mv.concepto),
+                  subtitle: Text([_labelFecha(mv), if (mv.categoria.isNotEmpty) mv.categoria, if (mv.nota.isNotEmpty) mv.nota].join(' • ')),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text('${mv.esIngreso ? '+' : '-'}₡${mv.monto.toStringAsFixed(0)}'),
+                    IconButton(icon: const Icon(Icons.edit, color: Colors.blue, size: 20), onPressed: () => _mostrarForm(existente: mv, index: i)),
+                    IconButton(icon: const Icon(Icons.delete_outline, size: 20), onPressed: () => widget.onDelete(i)),
+                  ]),
+                ),
+              );
+            }),
+          ],
+        ],
+      ),
+    );
+  }
+}
 // ================= COMPRAS =================
-class ComprasPage extends StatelessWidget { final List<Compra> compras; final Function(Compra) onAdd; final Function(int) onToggle; final Function(int) onDelete; final Function(int, Compra) onEdit; const ComprasPage({super.key, required this.compras, required this.onAdd, required this.onToggle, required this.onDelete, required this.onEdit,});
-  Future<void> _escanear(BuildContext context) async { final codigo = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const ScanPage(titulo: 'Escanear Producto'),),); if (codigo == null || codigo.isEmpty) return; if (!context.mounted) return; final c = TextEditingController(text: 'Producto $codigo'); showDialog(context: context, builder: (_) => AlertDialog(title: const Text('Producto Escaneado'), content: Column(mainAxisSize: MainAxisSize.min, children: [Text('Código: $codigo', style: const TextStyle(fontWeight: FontWeight.bold)), const SizedBox(height: 12), TextField(controller: c, autofocus: true, decoration: const InputDecoration(labelText: 'Nombre del producto', border: OutlineInputBorder(),),),],), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (c.text.isNotEmpty) { onAdd(Compra(nombre: c.text, codigo: codigo)); Navigator.pop(context); } }, child: const Text('Agregar'),),],),); }
-  void _agregarManual(BuildContext context) { final c = TextEditingController(); showDialog(context: context, builder: (_) => AlertDialog(title: const Text('Agregar a la lista'), content: TextField(controller: c, autofocus: true, decoration: const InputDecoration(labelText: 'Ej: Leche, Pan, Huevos', border: OutlineInputBorder(),),), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (c.text.isNotEmpty) { onAdd(Compra(nombre: c.text)); Navigator.pop(context); } }, child: const Text('Agregar'),),],),); }
-  void _editar(BuildContext context, int i) { final cp = compras[i]; final c = TextEditingController(text: cp.nombre); showDialog(context: context, builder: (_) => AlertDialog(title: const Text('Editar Producto'), content: TextField(controller: c, autofocus: true, decoration: const InputDecoration(labelText: 'Nombre del producto', border: OutlineInputBorder(),),), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (c.text.isNotEmpty) { onEdit(i, Compra(nombre: c.text, codigo: cp.codigo, comprado: cp.comprado)); Navigator.pop(context); } }, child: const Text('Guardar cambios'),),],),); }
-  @override Widget build(BuildContext context) { return Scaffold(appBar: AppBar(title: const Text('Compras'), actions: [IconButton(icon: const Icon(Icons.qr_code_scanner), tooltip: 'Escanear producto', onPressed: () => _escanear(context),),],), floatingActionButton: Column(mainAxisSize: MainAxisSize.min, children: [FloatingActionButton(heroTag: 'scan_compra', onPressed: () => _escanear(context), backgroundColor: Colors.blue, foregroundColor: Colors.white, tooltip: 'Escanear producto', child: const Icon(Icons.qr_code_scanner),), const SizedBox(height: 10), FloatingActionButton(heroTag: 'add_compra', onPressed: () => _agregarManual(context), backgroundColor: Colors.orange, foregroundColor: Colors.white, child: const Icon(Icons.add),),],), body: compras.isEmpty ? const Center(child: Text('Lista vacía.\nToque + para agregar o el botón azul para ESCANEAR.', textAlign: TextAlign.center, style: TextStyle(fontSize: 16),),) : ListView.builder(itemCount: compras.length, itemBuilder: (c, i) { final cp = compras[i]; return Card(margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4,), child: CheckboxListTile(value: cp.comprado, onChanged: (_) => onToggle(i), title: Text(cp.nombre, style: TextStyle(decoration: cp.comprado ? TextDecoration.lineThrough : null,),), subtitle: cp.codigo.isNotEmpty ? Text('Código: ${cp.codigo}') : null, secondary: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(icon: const Icon(Icons.edit, color: Colors.blue), onPressed: () => _editar(context, i),), IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => onDelete(i),),],),),); },),); }
+class ComprasPage extends StatelessWidget {
+  final List<Compra> compras;
+  final Function(Compra) onAdd;
+  final Function(int) onToggle;
+  final Function(int) onDelete;
+  final Function(int, Compra) onEdit;
+  const ComprasPage({super.key, required this.compras, required this.onAdd, required this.onToggle, required this.onDelete, required this.onEdit});
+
+  double _parseNum(String v) => double.tryParse(v.trim().replaceAll(',', '.')) ?? 0;
+
+  String _fmtFecha(String iso) {
+    if (iso.isEmpty) return '';
+    try {
+      final d = DateTime.parse(iso).toLocal();
+      final mm = d.minute.toString().padLeft(2, '0');
+      final hh = d.hour.toString().padLeft(2, '0');
+      return '${d.day}/${d.month}/${d.year} $hh:$mm';
+    } catch (_) {
+      return iso;
+    }
+  }
+
+  Future<Compra?> _form(BuildContext context, {Compra? existente, String codigoInicial = '', String nombreInicial = ''}) async {
+    final nombreC = TextEditingController(text: existente?.nombre ?? nombreInicial);
+    final cantidadC = TextEditingController(text: ((existente?.cantidad ?? 1) % 1 == 0) ? (existente?.cantidad ?? 1).toStringAsFixed(0) : (existente?.cantidad ?? 1).toString());
+    final unidadC = TextEditingController(text: existente?.unidad ?? '');
+    final precioC = TextEditingController(text: ((existente?.precio ?? 0) == 0) ? '' : ((existente?.precio ?? 0) % 1 == 0 ? (existente!.precio).toStringAsFixed(0) : (existente?.precio ?? 0).toString()));
+    final notaC = TextEditingController(text: existente?.nota ?? '');
+    final codigoC = TextEditingController(text: existente?.codigo ?? codigoInicial);
+    const categorias = <String>[
+      'Canasta básica',
+      'Abarrotes',
+      'Lácteos',
+      'Carnes y embutidos',
+      'Frutas y verduras',
+      'Bebidas',
+      'Limpieza',
+      'Higiene personal',
+      'Panadería',
+      'Mascotas',
+      'Otros',
+    ];
+    String categoriaSel = (existente?.categoria ?? '').trim();
+    final opcionesCategoria = <String>['', ...categorias];
+    if (categoriaSel.isNotEmpty && !opcionesCategoria.contains(categoriaSel)) {
+      opcionesCategoria.insert(1, categoriaSel); // conserva categoría antigua/custom
+    }
+    return showDialog<Compra>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: Text(existente == null ? 'Agregar producto' : 'Editar producto'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (codigoC.text.trim().isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Align(alignment: Alignment.centerLeft, child: Text('Código: ${codigoC.text.trim()}', style: const TextStyle(fontWeight: FontWeight.bold))),
+                ),
+              TextField(controller: nombreC, autofocus: true, decoration: const InputDecoration(labelText: 'Producto', border: OutlineInputBorder())),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(child: TextField(controller: cantidadC, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Cantidad', border: OutlineInputBorder()))),
+                const SizedBox(width: 8),
+                Expanded(child: TextField(controller: unidadC, decoration: const InputDecoration(labelText: 'Unidad (kg, unid)', border: OutlineInputBorder()))),
+              ]),
+              const SizedBox(height: 10),
+              TextField(controller: precioC, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Precio estimado (₡)', border: OutlineInputBorder())),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                value: categoriaSel,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Categoría', border: OutlineInputBorder()),
+                items: opcionesCategoria.map((c) => DropdownMenuItem<String>(
+                  value: c,
+                  child: Text(c.isEmpty ? 'Sin categoría' : c),
+                )).toList(),
+                onChanged: (v) => setS(() => categoriaSel = v ?? ''),
+              ),
+              const SizedBox(height: 10),
+              TextField(controller: notaC, decoration: const InputDecoration(labelText: 'Nota', border: OutlineInputBorder())),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+            ElevatedButton(onPressed: () {
+              final nombre = nombreC.text.trim();
+              if (nombre.isEmpty) return;
+              final cantidad = _parseNum(cantidadC.text);
+              final precio = _parseNum(precioC.text);
+              Navigator.pop(ctx, Compra(
+                id: existente?.id,
+                nombre: nombre,
+                codigo: codigoC.text.trim(),
+                comprado: existente?.comprado ?? false,
+                cantidad: cantidad <= 0 ? 1 : cantidad,
+                unidad: unidadC.text.trim(),
+                precio: precio < 0 ? 0 : precio,
+                categoria: categoriaSel.trim(),
+                nota: notaC.text.trim(),
+                fechaCreacion: (existente?.fechaCreacion.isNotEmpty == true) ? existente!.fechaCreacion : DateTime.now().toIso8601String(),
+                compradoEn: existente?.compradoEn ?? '',
+              ));
+            }, child: const Text('Guardar')),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _escanear(BuildContext context) async {
+    final codigo = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const ScanPage(titulo: 'Escanear Producto')));
+    if (codigo == null || codigo.isEmpty) return;
+    if (!context.mounted) return;
+    final res = await _form(context, codigoInicial: codigo, nombreInicial: 'Producto $codigo');
+    if (res != null) onAdd(res);
+  }
+
+  Future<void> _agregarManual(BuildContext context) async {
+    final res = await _form(context);
+    if (res != null) onAdd(res);
+  }
+
+  Future<void> _editar(BuildContext context, int i) async {
+    final res = await _form(context, existente: compras[i]);
+    if (res != null) onEdit(i, res);
+  }
+
+  Widget _tile(BuildContext context, Compra cp, int originalIndex) {
+    final detalles = <String>[
+      if (cp.cantidad != 1 || cp.unidad.isNotEmpty) 'Cant: ${cp.cantidad % 1 == 0 ? cp.cantidad.toStringAsFixed(0) : cp.cantidad.toString()}${cp.unidad.isNotEmpty ? ' ${cp.unidad}' : ''}',
+      if (cp.precio > 0) '₡${cp.precio.toStringAsFixed(0)} (total ₡${cp.totalEstimado.toStringAsFixed(0)})',
+      if (cp.categoria.isNotEmpty) cp.categoria,
+      if (cp.codigo.isNotEmpty) 'Código: ${cp.codigo}',
+      if (cp.nota.isNotEmpty) 'Nota: ${cp.nota}',
+      if (cp.comprado && cp.compradoEn.isNotEmpty) 'Comprado: ${_fmtFecha(cp.compradoEn)}',
+    ];
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: CheckboxListTile(
+        value: cp.comprado,
+        onChanged: (_) => onToggle(originalIndex),
+        title: Text(cp.nombre, style: TextStyle(decoration: cp.comprado ? TextDecoration.lineThrough : null)),
+        subtitle: detalles.isEmpty ? null : Text(detalles.join(' • ')),
+        secondary: Row(mainAxisSize: MainAxisSize.min, children: [
+          IconButton(icon: const Icon(Icons.edit, color: Colors.blue), onPressed: () => _editar(context, originalIndex)),
+          IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => onDelete(originalIndex)),
+        ]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pendientes = <int>[];
+    final comprados = <int>[];
+    for (var i = 0; i < compras.length; i++) {
+      (compras[i].comprado ? comprados : pendientes).add(i);
+    }
+    double total(List<int> idxs) => idxs.fold(0.0, (s, i) => s + compras[i].totalEstimado);
+
+    Widget lista(List<int> idxs, {required bool vacioComprados}) {
+      if (idxs.isEmpty) {
+        return Center(child: Text(vacioComprados ? 'No hay compras en historial.' : 'Lista vacía.\nToque + para agregar o escanear.', textAlign: TextAlign.center));
+      }
+      return ListView(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Text('Total estimado: ₡${total(idxs).toStringAsFixed(0)}  •  Productos: ${idxs.length}', style: const TextStyle(fontWeight: FontWeight.bold)),
+        ),
+        ...idxs.map((i) => _tile(context, compras[i], i)),
+        const SizedBox(height: 80),
+      ]);
+    }
+
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Compras'),
+          actions: [IconButton(icon: const Icon(Icons.qr_code_scanner), tooltip: 'Escanear producto', onPressed: () => _escanear(context))],
+          bottom: TabBar(tabs: [Tab(text: 'Pendientes (${pendientes.length})'), Tab(text: 'Comprados (${comprados.length})')]),
+        ),
+        floatingActionButton: Column(mainAxisSize: MainAxisSize.min, children: [
+          FloatingActionButton(heroTag: 'scan_compra', onPressed: () => _escanear(context), backgroundColor: Colors.blue, foregroundColor: Colors.white, tooltip: 'Escanear producto', child: const Icon(Icons.qr_code_scanner)),
+          const SizedBox(height: 10),
+          FloatingActionButton(heroTag: 'add_compra', onPressed: () => _agregarManual(context), backgroundColor: Colors.orange, foregroundColor: Colors.white, child: const Icon(Icons.add)),
+        ]),
+        body: TabBarView(children: [
+          lista(pendientes, vacioComprados: false),
+          lista(comprados, vacioComprados: true),
+        ]),
+      ),
+    );
+  }
 }
 
 // ================= CITAS 2.0 - CORREGIDO =================
-class CitasPage extends StatelessWidget { final List<Cita> citas; final Function(Cita) onAdd; final Function(int) onDelete; final Function(int, Cita) onEdit; const CitasPage({super.key, required this.citas, required this.onAdd, required this.onDelete, required this.onEdit,});
+class CitasPage extends StatelessWidget {
+  final List<Cita> citas;
+  final Function(Cita) onAdd;
+  final Function(int) onDelete;
+  final Function(int, Cita) onEdit;
+  const CitasPage({super.key, required this.citas, required this.onAdd, required this.onDelete, required this.onEdit});
+
+  static const Map<int, String> _opcionesMinutos = {
+    0: 'Sin recordatorio',
+    30: '30 minutos antes',
+    60: '1 hora antes',
+    120: '2 horas antes',
+    1440: '1 día antes',
+    2880: '2 días antes',
+  };
+
+  String _labelEstado(String estado) {
+    switch (estado) {
+      case 'realizada':
+        return 'Realizada';
+      case 'cancelada':
+        return 'Cancelada';
+      default:
+        return 'Pendiente';
+    }
+  }
+
+  Color _colorEstado(String estado) {
+    switch (estado) {
+      case 'realizada':
+        return Colors.green;
+      case 'cancelada':
+        return Colors.grey;
+      default:
+        return Colors.orange;
+    }
+  }
+
   Future<Cita?> _mostrarFormulario(BuildContext context, {Cita? existente}) async {
     final doctorC = TextEditingController(text: existente?.doctor ?? existente?.titulo ?? '');
     final motivoC = TextEditingController(text: existente?.motivo ?? '');
+    final especialidadC = TextEditingController(text: existente?.especialidad ?? '');
     final lugarC = TextEditingController(text: existente?.lugar ?? '');
     String tipoLugar = existente?.tipoLugar ?? 'EBAIS';
-    DateTime? fechaSel; TimeOfDay? horaSel;
-    if (existente != null && existente.fechaISO.isNotEmpty) { try { fechaSel = DateTime.parse(existente.fechaISO); } catch (_) {} }
-    if (existente != null && existente.hora.isNotEmpty) { final p = existente.hora.split(':'); if (p.length >= 2) horaSel = TimeOfDay(hour: int.tryParse(p[0]) ?? 9, minute: int.tryParse(p[1]) ?? 0); }
-    return showDialog<Cita>(context: context, builder: (_) => StatefulBuilder(builder: (ctx, setS) {
-      final DateTime? f = fechaSel;
-      final TimeOfDay? h = horaSel;
-      String textoFecha = 'Elegir fecha';
-      if (f != null) { textoFecha = 'Fecha: ${f.day}/${f.month}/${f.year}'; }
-      String textoHora = 'Elegir hora';
-      if (h != null) { textoHora = 'Hora: ${h.format(ctx)}'; }
-      return AlertDialog(title: Text(existente == null ? 'Nueva Cita' : 'Editar Cita'), content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      TextField(controller: doctorC, decoration: const InputDecoration(labelText: 'Nombre del doctor Ej: Ligia Sancho Brenes', border: OutlineInputBorder(),),),
-      const SizedBox(height: 10),
-      TextField(controller: motivoC, decoration: const InputDecoration(labelText: 'Motivo Ej: Control diabetes', border: OutlineInputBorder(),),),
-      const SizedBox(height: 12),
-      const Align(alignment: Alignment.centerLeft, child: Text('¿Dónde es la cita?', style: TextStyle(fontWeight: FontWeight.bold),),),
-      const SizedBox(height: 8),
-      DropdownButtonFormField<String>(value: tipoLugar, items: const [DropdownMenuItem(value: 'EBAIS', child: Text('EBAIS'),), DropdownMenuItem(value: 'CLINICA', child: Text('CLINICA'),), DropdownMenuItem(value: 'HOSPITAL', child: Text('HOSPITAL'),),], onChanged: (v) { if (v != null) setS(() => tipoLugar = v); }, decoration: const InputDecoration(border: OutlineInputBorder(),),),
-      const SizedBox(height: 10),
-      TextField(controller: lugarC, decoration: const InputDecoration(labelText: 'Nombre del lugar Ej: Hospital San Carlos', border: OutlineInputBorder(),),),
-      const SizedBox(height: 12),
-      ListTile(leading: const Icon(Icons.calendar_today), title: Text(textoFecha), trailing: const Icon(Icons.arrow_forward_ios, size: 14), onTap: () async { final d = await showDatePicker(context: ctx, initialDate: f ?? DateTime.now(), firstDate: DateTime(2024), lastDate: DateTime(2030), locale: const Locale('es')); if (d != null) setS(() => fechaSel = d); },),
-      ListTile(leading: const Icon(Icons.access_time), title: Text(textoHora), trailing: const Icon(Icons.arrow_forward_ios, size: 14), onTap: () async { final t = await showTimePicker(context: ctx, initialTime: h ?? const TimeOfDay(hour: 9, minute: 0)); if (t != null) setS(() => horaSel = t); },),
-      const SizedBox(height: 8),
-      const Text('Al guardar, toque el icono naranja de calendario para pasarla a su Google Calendar ya con fecha y hora correctas.', style: TextStyle(fontSize: 12, color: Colors.grey)),
-    ],),), actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar'),), ElevatedButton(onPressed: () {
-      if (doctorC.text.trim().isEmpty) return;
-      final DateTime? f2 = fechaSel;
-      final TimeOfDay? h2 = horaSel;
-      String fechaTxt = '';
-      String fechaISO = '';
-      String horaTxt = '';
-      if (f2 != null) { fechaISO = f2.toIso8601String(); fechaTxt = '${f2.day}/${f2.month}/${f2.year}'; }
-      if (h2 != null) { horaTxt = '${_dosDigitos(h2.hour)}:${_dosDigitos(h2.minute)}'; if (fechaTxt.isNotEmpty) fechaTxt += ' - $horaTxt'; }
-      Navigator.pop(ctx, Cita(titulo: doctorC.text.trim(), fecha: fechaTxt.isNotEmpty ? fechaTxt : (existente?.fecha ?? ''), lugar: lugarC.text.trim(), tipoLugar: tipoLugar, doctor: doctorC.text.trim(), motivo: motivoC.text.trim(), fechaISO: fechaISO, hora: horaTxt));
-    }, child: Text(existente == null ? 'Guardar' : 'Guardar cambios'),),],);
-    },),);
+    String estado = existente?.estado ?? 'pendiente';
+    bool recordatorioActivo = existente?.recordatorioActivo ?? false;
+    int minutosAntes = existente?.minutosAntes ?? 60;
+    if (!_opcionesMinutos.containsKey(minutosAntes)) minutosAntes = 60;
+    DateTime? fechaSel;
+    TimeOfDay? horaSel;
+    if (existente != null && existente.fechaISO.isNotEmpty) {
+      try { fechaSel = DateTime.parse(existente.fechaISO); } catch (_) {}
+    }
+    if (existente != null && existente.hora.isNotEmpty) {
+      final parsed = MedicationNotificationService.parseHora(existente.hora);
+      if (parsed != null) horaSel = TimeOfDay(hour: parsed.$1, minute: parsed.$2);
+    }
+
+    return showDialog<Cita>(
+      context: context,
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setS) {
+          final f = fechaSel;
+          final h = horaSel;
+          final textoFecha = f == null ? 'Elegir fecha' : 'Fecha: ${f.day}/${f.month}/${f.year}';
+          final textoHora = h == null ? 'Elegir hora' : 'Hora: ${_formatoHoraAmPm(h)} (24h ${MedicationNotificationService.formatHora(h.hour, h.minute)})';
+          return AlertDialog(
+            title: Text(existente == null ? 'Nueva Cita' : 'Editar Cita'),
+            content: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                TextField(controller: doctorC, decoration: const InputDecoration(labelText: 'Nombre del doctor Ej: Ligia Sancho Brenes', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: especialidadC, decoration: const InputDecoration(labelText: 'Especialidad Ej: Medicina general', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: motivoC, decoration: const InputDecoration(labelText: 'Motivo Ej: Control diabetes', border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+                const Align(alignment: Alignment.centerLeft, child: Text('¿Dónde es la cita?', style: TextStyle(fontWeight: FontWeight.bold))),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: tipoLugar,
+                  items: const [
+                    DropdownMenuItem(value: 'EBAIS', child: Text('EBAIS')),
+                    DropdownMenuItem(value: 'CLINICA', child: Text('CLINICA')),
+                    DropdownMenuItem(value: 'HOSPITAL', child: Text('HOSPITAL')),
+                  ],
+                  onChanged: (v) { if (v != null) setS(() => tipoLugar = v); },
+                  decoration: const InputDecoration(border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 10),
+                TextField(controller: lugarC, decoration: const InputDecoration(labelText: 'Nombre del lugar Ej: Hospital San Carlos', border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+                ListTile(leading: const Icon(Icons.calendar_today), title: Text(textoFecha), trailing: const Icon(Icons.arrow_forward_ios, size: 14), onTap: () async {
+                  final d = await showDatePicker(context: ctx, initialDate: f ?? DateTime.now(), firstDate: DateTime(2024), lastDate: DateTime(2035), locale: const Locale('es'));
+                  if (d != null) setS(() => fechaSel = d);
+                }),
+                ListTile(
+                  leading: const Icon(Icons.access_time),
+                  title: Text(textoHora),
+                  subtitle: h == null ? const Text('Seleccione AM o PM') : Text('Vista previa: ${_formatoHoraAmPm(h)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+                  onTap: () async {
+                    final t = await showTimePicker(
+                      context: ctx,
+                      initialTime: h ?? const TimeOfDay(hour: 9, minute: 0),
+                      builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: false), child: child!),
+                    );
+                    if (t != null) setS(() => horaSel = t);
+                  },
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: estado,
+                  items: const [
+                    DropdownMenuItem(value: 'pendiente', child: Text('Pendiente')),
+                    DropdownMenuItem(value: 'realizada', child: Text('Realizada')),
+                    DropdownMenuItem(value: 'cancelada', child: Text('Cancelada')),
+                  ],
+                  onChanged: (v) { if (v != null) setS(() => estado = v); },
+                  decoration: const InputDecoration(labelText: 'Estado de la cita', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 10),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Recordatorio de cita'),
+                  subtitle: Text(AppointmentNotificationService.instance.supportsReminders ? 'Aviso local en este dispositivo' : 'No disponible en esta plataforma'),
+                  value: recordatorioActivo,
+                  onChanged: (v) => setS(() => recordatorioActivo = v),
+                ),
+                DropdownButtonFormField<int>(
+                  value: minutosAntes,
+                  items: _opcionesMinutos.entries.where((e) => e.key != 0).map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(),
+                  onChanged: (v) { if (v != null) setS(() => minutosAntes = v); },
+                  decoration: const InputDecoration(labelText: 'Anticipación', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 8),
+                const Text('Al guardar, el recordatorio se programa localmente. El botón naranja permite pasar la cita a Google Calendar.', style: TextStyle(fontSize: 12, color: Colors.grey)),
+              ]),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+              ElevatedButton(
+                onPressed: () {
+                  if (doctorC.text.trim().isEmpty) return;
+                  if (recordatorioActivo && (fechaSel == null || horaSel == null)) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Para activar recordatorio, elija fecha y hora.')));
+                    return;
+                  }
+                  final f2 = fechaSel;
+                  final h2 = horaSel;
+                  String fechaTxt = '';
+                  String fechaISO = '';
+                  String horaTxt = '';
+                  if (f2 != null) { fechaISO = f2.toIso8601String(); fechaTxt = '${f2.day}/${f2.month}/${f2.year}'; }
+                  if (h2 != null) { horaTxt = MedicationNotificationService.formatHora(h2.hour, h2.minute); if (fechaTxt.isNotEmpty) fechaTxt += ' - ${_formatoHoraAmPm(h2)}'; }
+                  Navigator.pop(ctx, Cita(
+                    id: existente?.id,
+                    titulo: doctorC.text.trim(),
+                    fecha: fechaTxt.isNotEmpty ? fechaTxt : (existente?.fecha ?? ''),
+                    lugar: lugarC.text.trim(),
+                    tipoLugar: tipoLugar,
+                    doctor: doctorC.text.trim(),
+                    motivo: motivoC.text.trim(),
+                    fechaISO: fechaISO,
+                    hora: horaTxt,
+                    especialidad: especialidadC.text.trim(),
+                    estado: estado,
+                    recordatorioActivo: recordatorioActivo,
+                    minutosAntes: minutosAntes,
+                  ));
+                },
+                child: Text(existente == null ? 'Guardar' : 'Guardar cambios'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
-  @override Widget build(BuildContext context) { return Scaffold(appBar: AppBar(title: const Text('Citas'), actions: [IconButton(icon: const Icon(Icons.calendar_month), tooltip: 'Abrir Calendario de Google', onPressed: () => launchUrl(Uri.parse('https://calendar.google.com/'), mode: LaunchMode.externalApplication))]), floatingActionButton: FloatingActionButton(onPressed: () async { final nueva = await _mostrarFormulario(context); if (nueva != null) onAdd(nueva); }, backgroundColor: Colors.purple, foregroundColor: Colors.white, child: const Icon(Icons.add),), body: citas.isEmpty ? const Center(child: Text('Sin citas agendadas.\nToque + para agregar.\nLas citas de EDUS se copian aquí a mano, porque EDUS no permite conexión automática.', textAlign: TextAlign.center, style: TextStyle(fontSize: 16),),) : ListView.builder(itemCount: citas.length, itemBuilder: (c, i) { final ct = citas[i]; return Card(margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6,), child: ListTile(leading: const CircleAvatar(backgroundColor: Colors.purpleAccent, child: Icon(Icons.calendar_today, color: Colors.white),), title: Text(ct.tituloMostrar, style: const TextStyle(fontWeight: FontWeight.bold),), subtitle: Text('${ct.tipoLugar} • ${ct.fechaMostrar}\nLugar: ${ct.lugar}${ct.motivo.isNotEmpty ? '\nMotivo: ${ct.motivo}' : ''}'), isThreeLine: true, trailing: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(icon: const Icon(Icons.calendar_month, color: Colors.orange), tooltip: 'Pasar a mi Calendario', onPressed: () => abrirCitaEnCalendario(ct),), IconButton(icon: const Icon(Icons.edit, color: Colors.blue), onPressed: () async { final editada = await _mostrarFormulario(context, existente: ct); if (editada != null) onEdit(i, editada); },), IconButton(icon: const Icon(Icons.phone, color: Colors.green), onPressed: () => launchUrl(Uri.parse('tel:911')),), IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => onDelete(i),),],),),); },),); }
+
+  bool _esProxima(Cita c) {
+    if (c.estado == 'realizada' || c.estado == 'cancelada') return false;
+    final dt = c.fechaHoraDateTime;
+    if (dt == null) return true;
+    return dt.isAfter(DateTime.now().subtract(const Duration(hours: 12)));
+  }
+
+  Future<void> _guardarCita(BuildContext context, {Cita? existente}) async {
+    final res = await _mostrarFormulario(context, existente: existente);
+    if (res == null) return;
+    AppointmentNotificationResult? notif;
+    if (existente == null) {
+      onAdd(res);
+      notif = await AppointmentNotificationService.instance.syncAppointment(
+        id: res.id, titulo: res.tituloMostrar, lugar: res.lugar, fechaHora: res.fechaHoraDateTime,
+        recordatorioActivo: res.recordatorioActivo, minutosAntes: res.minutosAntes, estado: res.estado,
+      );
+    } else {
+      final idx = citas.indexWhere((x) => x.id == existente.id);
+      if (idx >= 0) {
+        onEdit(idx, res);
+        notif = await AppointmentNotificationService.instance.syncAppointment(
+          id: res.id, titulo: res.tituloMostrar, lugar: res.lugar, fechaHora: res.fechaHoraDateTime,
+          recordatorioActivo: res.recordatorioActivo, minutosAntes: res.minutosAntes, estado: res.estado,
+        );
+      }
+    }
+    if (notif != null && context.mounted && notif.message.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(notif.ok ? notif.message : 'Recordatorio de cita: ${notif.message}')));
+    }
+  }
+
+  Future<void> _eliminarCita(BuildContext context, Cita cita) async {
+    final idx = citas.indexWhere((x) => x.id == cita.id);
+    if (idx < 0) return;
+    await AppointmentNotificationService.instance.cancelForAppointment(cita.id);
+    onDelete(idx);
+  }
+
+  Widget _buildCitaCard(BuildContext context, Cita ct) {
+    final estadoColor = _colorEstado(ct.estado);
+    final recordatorio = ct.recordatorioActivo
+        ? '🔔 ${_opcionesMinutos[ct.minutosAntes] ?? '${ct.minutosAntes} min antes'}'
+        : 'Sin recordatorio';
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: ListTile(
+        leading: CircleAvatar(backgroundColor: estadoColor.withOpacity(0.2), child: Icon(Icons.calendar_today, color: estadoColor)),
+        title: Text(ct.tituloMostrar, style: const TextStyle(fontWeight: FontWeight.bold)),
+        subtitle: Text('${ct.tipoLugar} • ${ct.fechaMostrar}\nLugar: ${ct.lugar}${ct.motivo.isNotEmpty ? '\nMotivo: ${ct.motivo}' : ''}\nEstado: ${_labelEstado(ct.estado)} • $recordatorio'),
+        isThreeLine: true,
+        trailing: Wrap(spacing: 0, children: [
+          IconButton(icon: const Icon(Icons.calendar_month, color: Colors.orange), tooltip: 'Pasar a mi Calendario', onPressed: () => abrirCitaEnCalendario(ct)),
+          IconButton(icon: const Icon(Icons.edit, color: Colors.blue), onPressed: () => _guardarCita(context, existente: ct)),
+          IconButton(icon: const Icon(Icons.phone, color: Colors.green), onPressed: () => launchUrl(Uri.parse('tel:911'))),
+          IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => _eliminarCita(context, ct)),
+        ]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final proximas = citas.where(_esProxima).toList()..sort((a, b) => (a.fechaHoraDateTime ?? DateTime(2100)).compareTo(b.fechaHoraDateTime ?? DateTime(2100)));
+    final anteriores = citas.where((c) => !_esProxima(c)).toList()..sort((a, b) => (b.fechaHoraDateTime ?? DateTime(1900)).compareTo(a.fechaHoraDateTime ?? DateTime(1900)));
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Citas'),
+          actions: [IconButton(icon: const Icon(Icons.calendar_month), tooltip: 'Abrir Calendario de Google', onPressed: () => launchUrl(Uri.parse('https://calendar.google.com/'), mode: LaunchMode.externalApplication))],
+          bottom: TabBar(tabs: [Tab(text: 'Próximas (${proximas.length})'), Tab(text: 'Anteriores (${anteriores.length})')]),
+        ),
+        floatingActionButton: FloatingActionButton(onPressed: () => _guardarCita(context), backgroundColor: Colors.purple, foregroundColor: Colors.white, child: const Icon(Icons.add)),
+        body: citas.isEmpty
+            ? const Center(child: Text('Sin citas agendadas.\nToque + para agregar.\nLas citas de EDUS se copian aquí a mano, porque EDUS no permite conexión automática.', textAlign: TextAlign.center, style: TextStyle(fontSize: 16)))
+            : TabBarView(children: [
+                proximas.isEmpty ? const Center(child: Text('No hay citas próximas.')) : ListView(children: proximas.map((c) => _buildCitaCard(context, c)).toList()),
+                anteriores.isEmpty ? const Center(child: Text('No hay citas anteriores.')) : ListView(children: anteriores.map((c) => _buildCitaCard(context, c)).toList()),
+              ]),
+      ),
+    );
+  }
 }
 
 // ================= PERFIL =================
@@ -917,3 +2328,5 @@ class _PantallaLoginState extends State<PantallaLogin> {
     );
   }
 }
+
+
