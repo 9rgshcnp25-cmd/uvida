@@ -1,5 +1,8 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:async';
+import 'dart:math';
+import 'dart:ui';
 import 'package:flutter/material.dart'; import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,10 +12,54 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'firebase_options.dart';
+import 'cloud_sync_service.dart';
 
-void main() async { WidgetsFlutterBinding.ensureInitialized(); await cargarTemaUvida();
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  runApp(PantallaLogin(app: UvidaApp()));
+File? _dartLogFile;
+
+void _logDart(String message, [Object? error, StackTrace? stack]) {
+  try {
+    final base = Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path;
+    final dir = Directory('$base\\UVIDA\\logs');
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+    _dartLogFile ??= File('${dir.path}\\dart_startup.log');
+    final ts = DateTime.now().toIso8601String();
+    final buffer = StringBuffer('[$ts] $message\n');
+    if (error != null) buffer.writeln('ERROR: $error');
+    if (stack != null) buffer.writeln(stack.toString());
+    _dartLogFile!.writeAsStringSync(buffer.toString(), mode: FileMode.append, flush: true);
+  } catch (_) {
+    // Never crash because of logging.
+  }
+}
+
+void main() async {
+  await runZonedGuarded(() async {
+    WidgetsFlutterBinding.ensureInitialized();
+    _logDart('Dart main started');
+
+    FlutterError.onError = (details) {
+      FlutterError.presentError(details);
+      _logDart('FlutterError', details.exception, details.stack);
+    };
+    PlatformDispatcher.instance.onError = (error, stack) {
+      _logDart('PlatformDispatcher.onError', error, stack);
+      return true;
+    };
+
+    _logDart('Loading theme');
+    await cargarTemaUvida();
+    _logDart('Theme loaded');
+
+    _logDart('Initializing Firebase');
+    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    _logDart('Firebase initialized');
+
+    _logDart('Calling runApp');
+    runApp(PantallaLogin(app: UvidaApp()));
+    _logDart('runApp returned');
+  }, (error, stack) {
+    _logDart('Uncaught zone error', error, stack);
+  });
 }
 
 const String whatsappDonar = '50685788146';
@@ -84,12 +131,72 @@ void mostrarAcercaDeUvida(BuildContext ctx) {
 }
 
 // ================= MODELOS =================
-class Glicemia { final String fecha; final String hora; final int valor; final String momento; Glicemia({ required this.fecha, required this.hora, required this.valor, required this.momento, }); Map<String,dynamic> toJson() => {'fecha':fecha,'hora':hora,'valor':valor,'momento':momento}; factory Glicemia.fromJson(Map<String,dynamic> j) => Glicemia(fecha: j['fecha']??'', hora: j['hora']??'', valor: (j['valor']??0) as int, momento: j['momento']??''); }
-class Presion { final String fecha; final String hora; final int alta; final int baja; final int pulso; Presion({ required this.fecha, required this.hora, required this.alta, required this.baja, required this.pulso, }); Map<String,dynamic> toJson() => {'fecha':fecha,'hora':hora,'alta':alta,'baja':baja,'pulso':pulso}; factory Presion.fromJson(Map<String,dynamic> j) => Presion(fecha: j['fecha']??'', hora: j['hora']??'', alta: (j['alta']??0) as int, baja: (j['baja']??0) as int, pulso: (j['pulso']??0) as int); }
-class Medicamento { String nombre; String dosis; String hora; String codigo; bool tomado; Medicamento({ required this.nombre, required this.dosis, required this.hora, this.codigo = '', this.tomado = false, }); Map<String,dynamic> toJson() => {'nombre':nombre,'dosis':dosis,'hora':hora,'codigo':codigo,'tomado':tomado}; factory Medicamento.fromJson(Map<String,dynamic> j) => Medicamento(nombre: j['nombre']??'', dosis: j['dosis']??'', hora: j['hora']??'', codigo: j['codigo']??'', tomado: j['tomado']??false); }
-class Movimiento { String concepto; double monto; bool esIngreso; String fecha; Movimiento({ required this.concepto, required this.monto, required this.esIngreso, required this.fecha, }); Map<String,dynamic> toJson() => {'concepto':concepto,'monto':monto,'esIngreso':esIngreso,'fecha':fecha}; factory Movimiento.fromJson(Map<String,dynamic> j) => Movimiento(concepto: j['concepto']??'', monto: (j['monto']??0).toDouble(), esIngreso: j['esIngreso']??true, fecha: j['fecha']??''); }
-class Compra { String nombre; String codigo; bool comprado; Compra({required this.nombre, this.codigo = '', this.comprado = false}); Map<String,dynamic> toJson() => {'nombre':nombre,'codigo':codigo,'comprado':comprado}; factory Compra.fromJson(Map<String,dynamic> j) => Compra(nombre: j['nombre']??'', codigo: j['codigo']??'', comprado: j['comprado']??false); }
-class Cita { String titulo; String fecha; String lugar; String tipoLugar; String doctor; String motivo; String fechaISO; String hora; Cita({ required this.titulo, required this.fecha, required this.lugar, required this.tipoLugar, this.doctor = '', this.motivo = '', this.fechaISO = '', this.hora = '', }); Map<String,dynamic> toJson() => {'titulo':titulo,'fecha':fecha,'lugar':lugar,'tipoLugar':tipoLugar,'doctor':doctor,'motivo':motivo,'fechaISO':fechaISO,'hora':hora}; factory Cita.fromJson(Map<String,dynamic> j) { String tit = j['titulo']??''; String doc = j['doctor']??''; if (doc.isEmpty && tit.isNotEmpty) { doc = tit; } return Cita(titulo: tit, fecha: j['fecha']??'', lugar: j['lugar']??'', tipoLugar: j['tipoLugar']??'EBAIS', doctor: doc, motivo: j['motivo']??'', fechaISO: j['fechaISO']??'', hora: j['hora']??''); } String get tituloMostrar { if (doctor.isNotEmpty && motivo.isNotEmpty) return 'Dr(a). $doctor - $motivo'; if (doctor.isNotEmpty) return doctor; return titulo; } String get fechaMostrar { if (fechaISO.isNotEmpty) { try { final d = DateTime.parse(fechaISO); return '${d.day}/${d.month}/${d.year}${hora.isNotEmpty ? ' - $hora' : ''}'; } catch (_) {} } return fecha; } }
+abstract interface class _UvidaRecord {
+  String get id;
+  set id(String value);
+  Map<String, dynamic> toJson();
+}
+
+final Random _recordRandom = Random.secure();
+String _newRecordId() => '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}_${_recordRandom.nextInt(0x7fffffff).toRadixString(36)}';
+
+String _stableLegacyHash(String value) {
+  const modulus = 0x100000000;
+  var first = 0x811c9dc5;
+  var second = 0x9e3779b9;
+  for (final unit in value.codeUnits) {
+    first = (first * 31 + unit) % modulus;
+    second = (second * 33 + unit + (first & 0xff)) % modulus;
+  }
+  return '${first.toRadixString(16).padLeft(8, '0')}${second.toRadixString(16).padLeft(8, '0')}';
+}
+
+void _assignLegacyIds<T extends _UvidaRecord>(String collection, List<T> records) {
+  final occurrences = <String, int>{};
+  for (final record in records) {
+    if (record.id.isNotEmpty) continue;
+    final payload = Map<String, dynamic>.from(record.toJson())..remove('id');
+    final canonical = jsonEncode(payload);
+    final occurrence = occurrences.update(canonical, (count) => count + 1, ifAbsent: () => 0);
+    record.id = 'legacy_${collection}_${_stableLegacyHash(canonical)}_$occurrence';
+  }
+}
+List<Map<String, dynamic>> _legacyRootRows(Map<String, dynamic>? root, String field) {
+  final raw = root?[field];
+  if (raw == null) return <Map<String, dynamic>>[];
+  dynamic decoded;
+  try {
+    decoded = raw is String ? jsonDecode(raw) : raw;
+  } catch (error) {
+    debugPrint('No se pudieron decodificar los datos antiguos de Firestore ($field): $error');
+    return <Map<String, dynamic>>[];
+  }
+  if (decoded is! List) return <Map<String, dynamic>>[];
+  final rows = <Map<String, dynamic>>[];
+  for (final item in decoded) {
+    if (item is! Map) continue;
+    try {
+      rows.add(Map<String, dynamic>.from(item));
+    } catch (error) {
+      debugPrint('Se omitió un registro antiguo inválido de $field: $error');
+    }
+  }
+  return rows;
+}
+void _mergeLegacyRootRows<T extends _UvidaRecord>(List<T> local, Map<String, dynamic>? root, String field, String collection, T Function(Map<String, dynamic>) decode) {
+  final remoteLegacy = _legacyRootRows(root, field).map(decode).toList();
+  _assignLegacyIds(collection, remoteLegacy);
+  final ids = local.map((record) => record.id).toSet();
+  for (final record in remoteLegacy) {
+    if (ids.add(record.id)) local.add(record);
+  }
+}
+class Glicemia implements _UvidaRecord { @override String id; final String fecha; final String hora; final int valor; final String momento; Glicemia({ String? id, required this.fecha, required this.hora, required this.valor, required this.momento, }) : id = id ?? _newRecordId(); @override Map<String,dynamic> toJson() => {'id':id,'fecha':fecha,'hora':hora,'valor':valor,'momento':momento}; factory Glicemia.fromJson(Map<String,dynamic> j) => Glicemia(id: (j['id']??'').toString(), fecha: j['fecha']??'', hora: j['hora']??'', valor: (j['valor'] as num? ?? 0).toInt(), momento: j['momento']??''); }
+class Presion implements _UvidaRecord { @override String id; final String fecha; final String hora; final int alta; final int baja; final int pulso; Presion({ String? id, required this.fecha, required this.hora, required this.alta, required this.baja, required this.pulso, }) : id = id ?? _newRecordId(); @override Map<String,dynamic> toJson() => {'id':id,'fecha':fecha,'hora':hora,'alta':alta,'baja':baja,'pulso':pulso}; factory Presion.fromJson(Map<String,dynamic> j) => Presion(id: (j['id']??'').toString(), fecha: j['fecha']??'', hora: j['hora']??'', alta: (j['alta'] as num? ?? 0).toInt(), baja: (j['baja'] as num? ?? 0).toInt(), pulso: (j['pulso'] as num? ?? 0).toInt()); }
+class Medicamento implements _UvidaRecord { @override String id; String nombre; String dosis; String hora; String codigo; bool tomado; Medicamento({ String? id, required this.nombre, required this.dosis, required this.hora, this.codigo = '', this.tomado = false, }) : id = id ?? _newRecordId(); @override Map<String,dynamic> toJson() => {'id':id,'nombre':nombre,'dosis':dosis,'hora':hora,'codigo':codigo,'tomado':tomado}; factory Medicamento.fromJson(Map<String,dynamic> j) => Medicamento(id: (j['id']??'').toString(), nombre: j['nombre']??'', dosis: j['dosis']??'', hora: j['hora']??'', codigo: j['codigo']??'', tomado: j['tomado']??false); }
+class Movimiento implements _UvidaRecord { @override String id; String concepto; double monto; bool esIngreso; String fecha; Movimiento({ String? id, required this.concepto, required this.monto, required this.esIngreso, required this.fecha, }) : id = id ?? _newRecordId(); @override Map<String,dynamic> toJson() => {'id':id,'concepto':concepto,'monto':monto,'esIngreso':esIngreso,'fecha':fecha}; factory Movimiento.fromJson(Map<String,dynamic> j) => Movimiento(id: (j['id']??'').toString(), concepto: j['concepto']??'', monto: (j['monto'] as num? ?? 0).toDouble(), esIngreso: j['esIngreso']??true, fecha: j['fecha']??''); }
+class Compra implements _UvidaRecord { @override String id; String nombre; String codigo; bool comprado; Compra({ String? id, required this.nombre, this.codigo = '', this.comprado = false, }) : id = id ?? _newRecordId(); @override Map<String,dynamic> toJson() => {'id':id,'nombre':nombre,'codigo':codigo,'comprado':comprado}; factory Compra.fromJson(Map<String,dynamic> j) => Compra(id: (j['id']??'').toString(), nombre: j['nombre']??'', codigo: j['codigo']??'', comprado: j['comprado']??false); }
+class Cita implements _UvidaRecord { @override String id; String titulo; String fecha; String lugar; String tipoLugar; String doctor; String motivo; String fechaISO; String hora; Cita({ String? id, required this.titulo, required this.fecha, required this.lugar, required this.tipoLugar, this.doctor = '', this.motivo = '', this.fechaISO = '', this.hora = '', }) : id = id ?? _newRecordId(); @override Map<String,dynamic> toJson() => {'id':id,'titulo':titulo,'fecha':fecha,'lugar':lugar,'tipoLugar':tipoLugar,'doctor':doctor,'motivo':motivo,'fechaISO':fechaISO,'hora':hora}; factory Cita.fromJson(Map<String,dynamic> j) { String tit = j['titulo']??''; String doc = j['doctor']??''; if (doc.isEmpty && tit.isNotEmpty) { doc = tit; } return Cita(id: (j['id']??'').toString(), titulo: tit, fecha: j['fecha']??'', lugar: j['lugar']??'', tipoLugar: j['tipoLugar']??'EBAIS', doctor: doc, motivo: j['motivo']??'', fechaISO: j['fechaISO']??'', hora: j['hora']??''); } String get tituloMostrar { if (doctor.isNotEmpty && motivo.isNotEmpty) return 'Dr(a). $doctor - $motivo'; if (doctor.isNotEmpty) return doctor; return titulo; } String get fechaMostrar { if (fechaISO.isNotEmpty) { try { final d = DateTime.parse(fechaISO); return '${d.day}/${d.month}/${d.year}${hora.isNotEmpty ? ' - $hora' : ''}'; } catch (_) {} } return fecha; } }
 String _dosDigitos(int n) { return n < 10 ? '0$n' : '$n'; }
 String _formatoGoogle(DateTime inicio, DateTime fin) { return '${inicio.year}${_dosDigitos(inicio.month)}${_dosDigitos(inicio.day)}T${_dosDigitos(inicio.hour)}${_dosDigitos(inicio.minute)}00/${fin.year}${_dosDigitos(fin.month)}${_dosDigitos(fin.day)}T${_dosDigitos(fin.hour)}${_dosDigitos(fin.minute)}00'; }
 Future<void> abrirCitaEnCalendario(Cita ct) async {
@@ -104,97 +211,556 @@ Future<void> abrirCitaEnCalendario(Cita ct) async {
 class ScanPage extends StatelessWidget { final String titulo; const ScanPage({super.key, required this.titulo}); @override Widget build(BuildContext context) { return Scaffold(appBar: AppBar(title: Text(titulo), backgroundColor: uvidaGreen, foregroundColor: Colors.white,), body: Stack(children: [ MobileScanner(onDetect: (capture) { final barcodes = capture.barcodes; if (barcodes.isNotEmpty) { final codigo = barcodes.first.rawValue; if (codigo != null && codigo.isNotEmpty) { Navigator.pop(context, codigo); } } },), Align(alignment: Alignment.center, child: Container(width: 280, height: 180, decoration: BoxDecoration(border: Border.all(color: Colors.green, width: 3), borderRadius: BorderRadius.circular(12),),),), const Align(alignment: Alignment.bottomCenter, child: Padding(padding: EdgeInsets.all(24), child: Text('Apunte la cámara al código de barras del producto', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold, backgroundColor: Colors.black54,),),),), ],),); } }
 
 
-Future<void> _subirANube() async {
-  final user = FirebaseAuth.instance.currentUser;
-  if (user == null) return;
-  try {
-    final p = await SharedPreferences.getInstance();
-    await FirebaseFirestore.instance.collection('usuarios').doc(user.uid).set({
-      'correo': user.email ?? '',
-      'glicemias': p.getString('uvida_glicemias') ?? '[]',
-      'presiones': p.getString('uvida_presiones') ?? '[]',
-      'medicamentos': p.getString('uvida_medicamentos') ?? '[]',
-      'movimientos': p.getString('uvida_movimientos') ?? '[]',
-      'compras': p.getString('uvida_compras') ?? '[]',
-      'citas': p.getString('uvida_citas') ?? '[]',
-      'insulina': p.getString('uvida_insulina') ?? '[]',
-      'nombre': p.getString('nombre_usuario') ?? '',
-      'actualizado': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
-  } catch (_) {}
-}
-Future<void> _bajarDeNube() async {
-  final user = FirebaseAuth.instance.currentUser;
-  if (user == null) return;
-  try {
-    final d = await FirebaseFirestore.instance.collection('usuarios').doc(user.uid).get();
-    if (!d.exists) return;
-    final data = d.data()!;
-    final p = await SharedPreferences.getInstance();
-    for (final k in ['uvida_glicemias','uvida_presiones','uvida_medicamentos','uvida_movimientos','uvida_compras','uvida_citas','uvida_insulina']) {
-      if (data[k] != null) await p.setString(k, data[k].toString());
-    }
-    if (data['nombre'] != null) await p.setString('nombre_usuario', data['nombre'].toString());
-  } catch (_) {}
-}
-
 // ================= APP PRINCIPAL =================
 
 class UvidaApp extends StatefulWidget { const UvidaApp({super.key}); @override State<UvidaApp> createState() => _UvidaAppState(); }
 class _UvidaAppState extends State<UvidaApp> {
-  String nombre = "Bienvenido"; String emergencia = "911"; String correo = ""; String? fotoPath; bool cargando = true;
-  @override void initState() { super.initState(); _cargar(); }
-  Future<void> _cargar() async { final p = await SharedPreferences.getInstance(); setState(() { nombre = p.getString('nombre_usuario') ?? "Bienvenido"; emergencia = p.getString('numero_emergencia') ?? "911"; correo = p.getString('correo_usuario') ?? ""; fotoPath = p.getString('foto_perfil'); cargando = false; }); }
-  Future<void> _preguntarNombre() async { final ctx = navKey.currentContext; if (ctx == null) return; final ctrl = TextEditingController(text: nombre == "Bienvenido" ? "" : nombre,); String? nuevo = await showDialog<String>(context: ctx, builder: (d) => AlertDialog(title: const Text('Cambiar mi nombre'), content: TextField(controller: ctrl, autofocus: true, decoration: const InputDecoration(labelText: 'Tu nombre', border: OutlineInputBorder(),),), actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar'),), ElevatedButton(onPressed: () { if (ctrl.text.trim().isNotEmpty) { Navigator.pop(d, ctrl.text.trim()); } }, style: ElevatedButton.styleFrom(backgroundColor: uvidaGreen, foregroundColor: Colors.white,), child: const Text('Guardar'),),],),); if (nuevo != null && nuevo.isNotEmpty) { final p = await SharedPreferences.getInstance(); await p.setString('nombre_usuario', nuevo); setState(() => nombre = nuevo); } }
-  Future<void> _cambiarEmergencia() async { final ctx = navKey.currentContext; if (ctx == null) return; final ctrl = TextEditingController(text: emergencia); String? nuevo = await showDialog<String>(context: ctx, builder: (d) => AlertDialog(title: const Text('Número de Emergencia'), content: TextField(controller: ctrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Número', border: OutlineInputBorder(),),), actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar'),), ElevatedButton(onPressed: () => Navigator.pop(d, ctrl.text.trim()), child: const Text('Guardar'),),],),); if (nuevo != null && nuevo.isNotEmpty) { final p = await SharedPreferences.getInstance(); await p.setString('numero_emergencia', nuevo); setState(() => emergencia = nuevo); } }
-  Future<void> _cambiarCorreo() async { final ctx = navKey.currentContext; if (ctx == null) return; final tema = temaUvida(temaUvidaNotifier.value); final ctrl = TextEditingController(text: correo); String? n = await showDialog<String>(context: ctx, builder: (d) => AlertDialog( backgroundColor: tema.cardColor, title: const Text("Mi correo", style: TextStyle(color: Colors.white)), content: TextField(controller: ctrl, keyboardType: TextInputType.emailAddress, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: "Tu correo", labelStyle: TextStyle(color: Colors.white70), enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white54)), focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white)))), actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text("Cancelar", style: TextStyle(color: Colors.white))), ElevatedButton(onPressed: () => Navigator.pop(d, ctrl.text.trim()), child: const Text("Guardar"))])); if (n != null) { final p = await SharedPreferences.getInstance(); await p.setString("correo_usuario", n); setState(() => correo = n); } }
-  Future<void> _cambiarFoto() async { final ctx = navKey.currentContext; if (ctx == null) return; final opcion = await showModalBottomSheet<String>(context: ctx, builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [ListTile(leading: const Icon(Icons.camera_alt), title: const Text('Tomar foto con cámara'), onTap: () => Navigator.pop(c, 'camara'),), ListTile(leading: const Icon(Icons.photo_library), title: const Text('Elegir de galería'), onTap: () => Navigator.pop(c, 'galeria'),), if (fotoPath != null) ListTile(leading: const Icon(Icons.delete, color: Colors.red), title: const Text('Quitar foto', style: TextStyle(color: Colors.red),), onTap: () => Navigator.pop(c, 'quitar'),),],),),); if (opcion == 'quitar') { final p = await SharedPreferences.getInstance(); await p.remove('foto_perfil'); setState(() => fotoPath = null); return; } if (opcion == 'camara' || opcion == 'galeria') { final picker = ImagePicker(); final XFile? img = await picker.pickImage(source: opcion == 'camara' ? ImageSource.camera : ImageSource.gallery, imageQuality: 70,); if (img != null) { final p = await SharedPreferences.getInstance(); await p.setString('foto_perfil', img.path); setState(() => fotoPath = img.path); } } }
-  @override Widget build(BuildContext context) { if (cargando) { return const MaterialApp(home: Scaffold(body: Center(child: CircularProgressIndicator())),); } return ValueListenableBuilder<int>(valueListenable: temaUvidaNotifier, builder: (_, temaIdx, __) => MaterialApp(navigatorKey: navKey, debugShowCheckedModeBanner: false, locale: const Locale('es'), supportedLocales: const [Locale('es')], localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate], title: 'UVIDA', theme: temaUvida(temaIdx), home: MainScreen(nombre: nombre, emergencia: emergencia, correo: correo, onCambiarCorreo: _cambiarCorreo, fotoPath: fotoPath, onEditarNombre: _preguntarNombre, onCambiarEmergencia: _cambiarEmergencia, onCambiarFoto: _cambiarFoto,),),); }
-}
+  String nombre = "Bienvenido";
+  String emergencia = "911";
+  String correo = "";
+  String? fotoPath;
+  bool cargando = true;
+  UvidaCloudSync? _cloudSync;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _profileSubscription;
 
+  String _profileKey(String uid, String field) => 'uvida_user_${uid}_profile_${field}';
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  @override
+  void dispose() {
+    _profileSubscription?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _guardarPerfil(String field, String value) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_profileKey(uid, field), value);
+    try {
+      await _cloudSync?.saveProfile(<String, dynamic>{field: value});
+    } catch (error) {
+      debugPrint('No se pudo sincronizar el perfil: $error');
+    }
+  }
+
+  Future<void> _cargar() async {
+    _logDart('UvidaApp._cargar started');
+    final prefs = await SharedPreferences.getInstance();
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    _logDart('UvidaApp._cargar uid=${uid ?? "null"}');
+    if (uid != null) _cloudSync = UvidaCloudSync(uid);
+    final legacyOwner = prefs.getString('_uvida_legacy_owner_uid');
+    final canUseLegacy = uid != null && (legacyOwner == null || legacyOwner == uid);
+    if (uid != null && legacyOwner == null) {
+      await prefs.setString('_uvida_legacy_owner_uid', uid);
+    }
+    String localValue(String field, String legacyKey, String fallback) {
+      final scoped = uid == null ? null : prefs.getString(_profileKey(uid, field));
+      return scoped ?? (canUseLegacy ? prefs.getString(legacyKey) : null) ?? fallback;
+    }
+
+    final localNombre = localValue('nombre', 'nombre_usuario', 'Bienvenido');
+    final localEmergencia = localValue('emergencia', 'numero_emergencia', '911');
+    final localCorreo = localValue('correo', 'correo_usuario', '');
+    final localFoto = uid == null ? null : prefs.getString(_profileKey(uid, 'fotoPath'));
+    final localFotoPath = localFoto ?? (canUseLegacy ? prefs.getString('foto_perfil') : null);
+    if (uid != null) {
+      await prefs.setString(_profileKey(uid, 'nombre'), localNombre);
+      await prefs.setString(_profileKey(uid, 'emergencia'), localEmergencia);
+      await prefs.setString(_profileKey(uid, 'correo'), localCorreo);
+    }
+    if (!mounted) return;
+    setState(() {
+      nombre = localNombre;
+      emergencia = localEmergencia;
+      correo = localCorreo;
+      fotoPath = localFotoPath;
+      cargando = false;
+    });
+
+    if (uid == null) return;
+
+    // Defer cloud profile sync slightly to avoid racing with MainScreen's
+    // Firestore migration/listener setup on Windows desktop.
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (!mounted) return;
+
+    try {
+      _logDart('UvidaApp._cargar seedProfileIfMissing');
+      await _cloudSync!.seedProfileIfMissing(<String, dynamic>{
+        'nombre': localNombre,
+        'emergencia': localEmergencia,
+        'correo': localCorreo,
+      });
+      _logDart('UvidaApp._cargar seedProfileIfMissing ok');
+    } catch (error, st) {
+      _logDart('No se pudo inicializar el perfil remoto', error, st);
+    }
+    _logDart('UvidaApp._cargar subscribing profile');
+    _profileSubscription = _cloudSync!.watchProfile().listen((snapshot) async {
+      _logDart('UvidaApp profile snapshot received');
+      final data = snapshot.data();
+      if (data == null) return;
+      final remoteNombre = (data['nombre'] ?? 'Bienvenido').toString();
+      final remoteEmergencia = (data['emergencia'] ?? '911').toString();
+      final remoteCorreo = (data['correo'] ?? '').toString();
+      final currentPrefs = await SharedPreferences.getInstance();
+      await currentPrefs.setString(_profileKey(uid, 'nombre'), remoteNombre);
+      await currentPrefs.setString(_profileKey(uid, 'emergencia'), remoteEmergencia);
+      await currentPrefs.setString(_profileKey(uid, 'correo'), remoteCorreo);
+      if (!mounted) return;
+      setState(() {
+        nombre = remoteNombre;
+        emergencia = remoteEmergencia;
+        correo = remoteCorreo;
+      });
+    }, onError: (Object error, StackTrace st) {
+      _logDart('Error escuchando el perfil de Firestore', error, st);
+    });
+    _logDart('UvidaApp._cargar done');
+  }
+
+  Future<void> _preguntarNombre() async {
+    final ctx = navKey.currentContext;
+    if (ctx == null) return;
+    final ctrl = TextEditingController(text: nombre == "Bienvenido" ? "" : nombre);
+    final nuevo = await showDialog<String>(context: ctx, builder: (d) => AlertDialog(
+      title: const Text('Cambiar mi nombre'),
+      content: TextField(controller: ctrl, autofocus: true, decoration: const InputDecoration(labelText: 'Tu nombre', border: OutlineInputBorder())),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar')),
+        ElevatedButton(onPressed: () { if (ctrl.text.trim().isNotEmpty) Navigator.pop(d, ctrl.text.trim()); }, style: ElevatedButton.styleFrom(backgroundColor: uvidaGreen, foregroundColor: Colors.white), child: const Text('Guardar')),
+      ],
+    ));
+    if (nuevo != null && nuevo.isNotEmpty) {
+      await _guardarPerfil('nombre', nuevo);
+      if (mounted) setState(() => nombre = nuevo);
+    }
+  }
+
+  Future<void> _cambiarEmergencia() async {
+    final ctx = navKey.currentContext;
+    if (ctx == null) return;
+    final ctrl = TextEditingController(text: emergencia);
+    final nuevo = await showDialog<String>(context: ctx, builder: (d) => AlertDialog(
+      title: const Text('Número de Emergencia'),
+      content: TextField(controller: ctrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Número', border: OutlineInputBorder())),
+      actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar')), ElevatedButton(onPressed: () => Navigator.pop(d, ctrl.text.trim()), child: const Text('Guardar'))],
+    ));
+    if (nuevo != null && nuevo.isNotEmpty) {
+      await _guardarPerfil('emergencia', nuevo);
+      if (mounted) setState(() => emergencia = nuevo);
+    }
+  }
+
+  Future<void> _cambiarCorreo() async {
+    final ctx = navKey.currentContext;
+    if (ctx == null) return;
+    final tema = temaUvida(temaUvidaNotifier.value);
+    final ctrl = TextEditingController(text: correo);
+    final nuevo = await showDialog<String>(context: ctx, builder: (d) => AlertDialog(
+      backgroundColor: tema.cardColor,
+      title: const Text("Mi correo", style: TextStyle(color: Colors.white)),
+      content: TextField(controller: ctrl, keyboardType: TextInputType.emailAddress, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: "Tu correo", labelStyle: TextStyle(color: Colors.white70), enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white54)), focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white)))),
+      actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text("Cancelar", style: TextStyle(color: Colors.white))), ElevatedButton(onPressed: () => Navigator.pop(d, ctrl.text.trim()), child: const Text("Guardar"))],
+    ));
+    if (nuevo != null) {
+      await _guardarPerfil('correo', nuevo);
+      if (mounted) setState(() => correo = nuevo);
+    }
+  }
+
+  Future<void> _cambiarFoto() async {
+    final ctx = navKey.currentContext;
+    if (ctx == null) return;
+    final opcion = await showModalBottomSheet<String>(context: ctx, builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      ListTile(leading: const Icon(Icons.camera_alt), title: const Text('Tomar foto con cámara'), onTap: () => Navigator.pop(c, 'camara')),
+      ListTile(leading: const Icon(Icons.photo_library), title: const Text('Elegir de galería'), onTap: () => Navigator.pop(c, 'galeria')),
+      if (fotoPath != null) ListTile(leading: const Icon(Icons.delete, color: Colors.red), title: const Text('Quitar foto', style: TextStyle(color: Colors.red)), onTap: () => Navigator.pop(c, 'quitar')),
+    ])));
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final prefs = await SharedPreferences.getInstance();
+    final photoKey = uid == null ? 'foto_perfil' : _profileKey(uid, 'fotoPath');
+    if (opcion == 'quitar') {
+      await prefs.remove(photoKey);
+      if (uid != null && prefs.getString('_uvida_legacy_owner_uid') == uid) await prefs.remove('foto_perfil');
+      if (mounted) setState(() => fotoPath = null);
+      return;
+    }
+    if (opcion == 'camara' || opcion == 'galeria') {
+      final picker = ImagePicker();
+      final XFile? img = await picker.pickImage(source: opcion == 'camara' ? ImageSource.camera : ImageSource.gallery, imageQuality: 70);
+      if (img != null) {
+        await prefs.setString(photoKey, img.path);
+        if (mounted) setState(() => fotoPath = img.path);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (cargando) return const MaterialApp(home: Scaffold(body: Center(child: CircularProgressIndicator())));
+    return ValueListenableBuilder<int>(valueListenable: temaUvidaNotifier, builder: (_, temaIdx, __) => MaterialApp(
+      navigatorKey: navKey,
+      debugShowCheckedModeBanner: false,
+      locale: const Locale('es'),
+      supportedLocales: const [Locale('es')],
+      localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],
+      title: 'UVIDA',
+      theme: temaUvida(temaIdx),
+      home: MainScreen(nombre: nombre, emergencia: emergencia, correo: correo, onCambiarCorreo: _cambiarCorreo, fotoPath: fotoPath, onEditarNombre: _preguntarNombre, onCambiarEmergencia: _cambiarEmergencia, onCambiarFoto: _cambiarFoto),
+    ));
+  }
+}
 // ================= PANTALLA PRINCIPAL =================
 class MainScreen extends StatefulWidget { final String nombre; final String emergencia; final String correo; final String? fotoPath; final VoidCallback onEditarNombre; final VoidCallback onCambiarEmergencia; final VoidCallback onCambiarFoto; final VoidCallback onCambiarCorreo; const MainScreen({super.key, required this.nombre, required this.emergencia, required this.correo, required this.fotoPath, required this.onEditarNombre, required this.onCambiarEmergencia, required this.onCambiarFoto, required this.onCambiarCorreo,}); @override State<MainScreen> createState() => _MainScreenState(); }
 class _MainScreenState extends State<MainScreen> {
-  int _index = 0; final List<Glicemia> glicemias = []; final List<Presion> presiones = []; final List<Medicamento> medicamentos = []; final List<Movimiento> movimientos = []; final List<Compra> compras = []; final List<Cita> citas = []; List<bool> insulinaHoy = [false, false, false, false, false]; final ScrollController _scroll = ScrollController(); void _irA(int i) { setState(() => _index = i); } double get saldo { double total = 0; for (var m in movimientos) { if (m.esIngreso) { total += m.monto; } else { total -= m.monto; } } return total; }
-  @override void initState() { super.initState(); _cargarTodo(); }
+  int _index = 0;
+  final List<Glicemia> glicemias = [];
+  final List<Presion> presiones = [];
+  final List<Medicamento> medicamentos = [];
+  final List<Movimiento> movimientos = [];
+  final List<Compra> compras = [];
+  final List<Cita> citas = [];
+  List<bool> insulinaHoy = [false, false, false, false, false];
+  final ScrollController _scroll = ScrollController();
+  final List<StreamSubscription<dynamic>> _syncSubscriptions = [];
+  UvidaCloudSync? _cloudSync;
+  String? _installationId;
+  bool _migrationCompleted = false;
+  Future<bool>? _migrationFuture;
+  bool _hasStoredInsulina = false;
+
+  void _irA(int i) => setState(() => _index = i);
+  double get saldo {
+    double total = 0;
+    for (final movimiento in movimientos) {
+      total += movimiento.esIngreso ? movimiento.monto : -movimiento.monto;
+    }
+    return total;
+  }
+
+  String _dataKey(String uid, String key) => 'uvida_user_${uid}_$key';
+  Future<bool> _ensureLegacyMigration() async {
+    if (_migrationCompleted) return false;
+    final existing = _migrationFuture;
+    if (existing != null) return existing;
+    final operation = _migrateCurrentLocalData();
+    _migrationFuture = operation;
+    try {
+      final imported = await operation;
+      _migrationCompleted = true;
+      return imported;
+    } finally {
+      _migrationFuture = null;
+    }
+  }
+
+  Future<bool> _migrateCurrentLocalData() async {
+    final sync = _cloudSync;
+    final installationId = _installationId;
+    if (sync == null || installationId == null) return false;
+    if (await sync.hasLegacyMigrationCompleted(installationId)) return false;
+
+    // Preserve the previous Firestore document schema before deleting its arrays.
+    final oldRoot = await sync.readLegacyRootData();
+    _mergeLegacyRootRows(glicemias, oldRoot, 'glicemias', 'glicemias', Glicemia.fromJson);
+    _mergeLegacyRootRows(presiones, oldRoot, 'presiones', 'presiones', Presion.fromJson);
+    _mergeLegacyRootRows(medicamentos, oldRoot, 'medicamentos', 'medicamentos', Medicamento.fromJson);
+    _mergeLegacyRootRows(movimientos, oldRoot, 'movimientos', 'movimientos', Movimiento.fromJson);
+    _mergeLegacyRootRows(compras, oldRoot, 'compras', 'compras', Compra.fromJson);
+    _mergeLegacyRootRows(citas, oldRoot, 'citas', 'citas', Cita.fromJson);
+    if (!_hasStoredInsulina && insulinaHoy.every((value) => !value) && oldRoot?['insulina'] is String) {
+      try {
+        final oldInsulina = jsonDecode(oldRoot!['insulina'] as String) as List;
+        if (oldInsulina.length == 5) insulinaHoy = oldInsulina.map((value) => value == true).toList();
+      } catch (error) {
+        debugPrint('No se pudieron leer las marcas antiguas de insulina: $error');
+      }
+    }
+    if (mounted) setState(() {});
+    await _guardarTodo();
+
+    final prefs = await SharedPreferences.getInstance();
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return false;
+    return sync.migrateLegacyData(
+      installationId: installationId,
+      records: <String, List<Map<String, dynamic>>>{
+        'glicemias': glicemias.map((record) => record.toJson()).toList(),
+        'presiones': presiones.map((record) => record.toJson()).toList(),
+        'medicamentos': medicamentos.map((record) => record.toJson()).toList(),
+        'movimientos': movimientos.map((record) => record.toJson()).toList(),
+        'compras': compras.map((record) => record.toJson()).toList(),
+        'citas': citas.map((record) => record.toJson()).toList(),
+        'insulina': <Map<String, dynamic>>[{'id': 'hoy', 'marcas': List<bool>.from(insulinaHoy)}],
+      },
+      profile: <String, dynamic>{
+        'nombre': prefs.getString('uvida_user_${uid}_profile_nombre') ?? 'Bienvenido',
+        'emergencia': prefs.getString('uvida_user_${uid}_profile_emergencia') ?? '911',
+        'correo': prefs.getString('uvida_user_${uid}_profile_correo') ?? '',
+      },
+    );
+  }
+  @override
+  void initState() {
+    super.initState();
+    _cargarTodo();
+  }
+
+  @override
+  void dispose() {
+    for (final subscription in _syncSubscriptions) {
+      subscription.cancel();
+    }
+    _scroll.dispose();
+    super.dispose();
+  }
+
   Future<void> _cargarTodo() async {
-    final p = await SharedPreferences.getInstance();
-    List<T> _dec<T>(String key, T Function(Map<String,dynamic>) f) { final s = p.getString(key); if (s == null || s.isEmpty) return []; try { final l = jsonDecode(s) as List; return l.map((e) => f(Map<String,dynamic>.from(e as Map))).toList(); } catch (_) { return []; } }
+    _logDart('MainScreen._cargarTodo started');
+    final prefs = await SharedPreferences.getInstance();
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    _logDart('MainScreen._cargarTodo uid=${uid ?? "null"}');
+    if (uid != null) _cloudSync = UvidaCloudSync(uid);
+    final legacyOwner = prefs.getString('_uvida_legacy_owner_uid');
+    final canUseLegacy = uid == null || legacyOwner == null || legacyOwner == uid;
+    if (uid != null && legacyOwner == null) {
+      await prefs.setString('_uvida_legacy_owner_uid', uid);
+    }
+
+    String? readStored(String key) {
+      if (uid != null) {
+        final scoped = prefs.getString(_dataKey(uid, key));
+        if (scoped != null) return scoped;
+      }
+      return canUseLegacy ? prefs.getString(key) : null;
+    }
+
+    List<T> decodeList<T>(String key, T Function(Map<String, dynamic>) decode) {
+      final raw = readStored(key);
+      if (raw == null || raw.isEmpty) return <T>[];
+      dynamic decoded;
+      try {
+        decoded = jsonDecode(raw);
+      } catch (error) {
+        debugPrint('No se pudieron leer datos locales de $key: $error');
+        return <T>[];
+      }
+      if (decoded is! List) return <T>[];
+      final records = <T>[];
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        try {
+          records.add(decode(Map<String, dynamic>.from(item)));
+        } catch (error) {
+          debugPrint('Se omitió un registro local inválido de $key: $error');
+        }
+      }
+      return records;
+    }
+    final loadedGlicemias = decodeList('uvida_glicemias', Glicemia.fromJson);
+    final loadedPresiones = decodeList('uvida_presiones', Presion.fromJson);
+    final loadedMedicamentos = decodeList('uvida_medicamentos', Medicamento.fromJson);
+    final loadedMovimientos = decodeList('uvida_movimientos', Movimiento.fromJson);
+    final loadedCompras = decodeList('uvida_compras', Compra.fromJson);
+    final loadedCitas = decodeList('uvida_citas', Cita.fromJson);
+    _assignLegacyIds('glicemias', loadedGlicemias);
+    _assignLegacyIds('presiones', loadedPresiones);
+    _assignLegacyIds('medicamentos', loadedMedicamentos);
+    _assignLegacyIds('movimientos', loadedMovimientos);
+    _assignLegacyIds('compras', loadedCompras);
+    _assignLegacyIds('citas', loadedCitas);
+
+    var loadedInsulina = <bool>[false, false, false, false, false];
+    final rawInsulina = readStored('uvida_insulina');
+    _hasStoredInsulina = rawInsulina != null;
+    if (rawInsulina != null && rawInsulina.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawInsulina) as List;
+        if (decoded.length == 5) loadedInsulina = decoded.map((value) => value == true).toList();
+      } catch (error) {
+        debugPrint('No se pudieron leer marcas locales de insulina: $error');
+      }
+    }
+
+    if (!mounted) return;
     setState(() {
-      glicemias.clear(); glicemias.addAll(_dec('uvida_glicemias', Glicemia.fromJson));
-      presiones.clear(); presiones.addAll(_dec('uvida_presiones', Presion.fromJson));
-      medicamentos.clear(); medicamentos.addAll(_dec('uvida_medicamentos', Medicamento.fromJson));
-      movimientos.clear(); movimientos.addAll(_dec('uvida_movimientos', Movimiento.fromJson));
-      compras.clear(); compras.addAll(_dec('uvida_compras', Compra.fromJson));
-      citas.clear(); citas.addAll(_dec('uvida_citas', Cita.fromJson));
-      final ins = p.getString('uvida_insulina'); if (ins != null && ins.isNotEmpty) { try { final l = jsonDecode(ins) as List; if (l.length == 5) insulinaHoy = l.map((e) => e == true).toList(); } catch (_) {} }
+      glicemias..clear()..addAll(loadedGlicemias);
+      presiones..clear()..addAll(loadedPresiones);
+      medicamentos..clear()..addAll(loadedMedicamentos);
+      movimientos..clear()..addAll(loadedMovimientos);
+      compras..clear()..addAll(loadedCompras);
+      citas..clear()..addAll(loadedCitas);
+      insulinaHoy = loadedInsulina;
     });
+    await _guardarTodo();
+    _logDart('MainScreen._cargarTodo local data saved');
+
+    if (uid == null) return;
+
+    var installationId = prefs.getString('_uvida_installation_id');
+    if (installationId == null || installationId.isEmpty) {
+      installationId = _newRecordId();
+      await prefs.setString('_uvida_installation_id', installationId);
+    }
+    _installationId = installationId;
+    _logDart('MainScreen._cargarTodo installationId=$_installationId');
+    try { _logDart('MainScreen._cargarTodo ensureLegacyMigration start'); await _ensureLegacyMigration(); _logDart('MainScreen._cargarTodo ensureLegacyMigration done'); } catch (error, st) { _logDart('No se pudo completar la migración local a Firestore', error, st); }
+
+    try {
+      _logDart('MainScreen._cargarTodo subscribing records');
+      _escucharRegistros('glicemias', Glicemia.fromJson, glicemias);
+      _escucharRegistros('presiones', Presion.fromJson, presiones);
+      _escucharRegistros('medicamentos', Medicamento.fromJson, medicamentos);
+      _escucharRegistros('movimientos', Movimiento.fromJson, movimientos);
+      _escucharRegistros('compras', Compra.fromJson, compras);
+      _escucharRegistros('citas', Cita.fromJson, citas);
+      _escucharInsulina();
+      _logDart('MainScreen._cargarTodo subscriptions set');
+    } catch (error, st) {
+      _logDart('No se pudieron activar listeners de Firestore', error, st);
+    }
   }
+
   Future<void> _guardarTodo() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString('uvida_glicemias', jsonEncode(glicemias.map((e) => e.toJson()).toList()));
-    await p.setString('uvida_presiones', jsonEncode(presiones.map((e) => e.toJson()).toList()));
-    await p.setString('uvida_medicamentos', jsonEncode(medicamentos.map((e) => e.toJson()).toList()));
-    await p.setString('uvida_movimientos', jsonEncode(movimientos.map((e) => e.toJson()).toList()));
-    await p.setString('uvida_compras', jsonEncode(compras.map((e) => e.toJson()).toList()));
-    await p.setString('uvida_citas', jsonEncode(citas.map((e) => e.toJson()).toList()));
-    await p.setString('uvida_insulina', jsonEncode(insulinaHoy));
+    final prefs = await SharedPreferences.getInstance();
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    String key(String legacyKey) => uid == null ? legacyKey : _dataKey(uid, legacyKey);
+    await prefs.setString(key('uvida_glicemias'), jsonEncode(glicemias.map((record) => record.toJson()).toList()));
+    await prefs.setString(key('uvida_presiones'), jsonEncode(presiones.map((record) => record.toJson()).toList()));
+    await prefs.setString(key('uvida_medicamentos'), jsonEncode(medicamentos.map((record) => record.toJson()).toList()));
+    await prefs.setString(key('uvida_movimientos'), jsonEncode(movimientos.map((record) => record.toJson()).toList()));
+    await prefs.setString(key('uvida_compras'), jsonEncode(compras.map((record) => record.toJson()).toList()));
+    await prefs.setString(key('uvida_citas'), jsonEncode(citas.map((record) => record.toJson()).toList()));
+    await prefs.setString(key('uvida_insulina'), jsonEncode(insulinaHoy));
   }
-  void _cambiar(void Function() fn) { setState(fn); _guardarTodo(); }
-  @override Widget build(BuildContext context) {
+
+  void _cambiar(void Function() cambio) {
+    setState(cambio);
+    unawaited(_guardarTodo());
+  }
+
+  void _guardarRegistro(String collection, _UvidaRecord record) {
+    final sync = _cloudSync;
+    if (sync == null) return;
+    unawaited(sync.saveRecord(collection, record.id, record.toJson()).catchError((Object error) {
+      debugPrint('No se pudo guardar $collection en Firestore: $error');
+    }));
+  }
+
+  void _agregarRegistro<T extends _UvidaRecord>(String collection, List<T> target, T record, {bool primero = false}) {
+    if (record.id.isEmpty) record.id = _newRecordId();
+    _cambiar(() { primero ? target.insert(0, record) : target.add(record); });
+    _guardarRegistro(collection, record);
+  }
+
+  void _editarRegistro<T extends _UvidaRecord>(String collection, List<T> target, int index, T record) {
+    if (index < 0 || index >= target.length) return;
+    record.id = target[index].id;
+    _cambiar(() => target[index] = record);
+    _guardarRegistro(collection, record);
+  }
+
+  void _eliminarRegistro<T extends _UvidaRecord>(String collection, List<T> target, int index) {
+    if (index < 0 || index >= target.length) return;
+    final id = target[index].id;
+    _cambiar(() => target.removeAt(index));
+    final sync = _cloudSync;
+    if (sync != null) unawaited(sync.deleteRecord(collection, id).catchError((Object error) {
+      debugPrint('No se pudo eliminar $collection en Firestore: $error');
+    }));
+  }
+
+  void _escucharRegistros<T extends _UvidaRecord>(String collection, T Function(Map<String, dynamic>) decode, List<T> target) {
+    final sync = _cloudSync;
+    if (sync == null) return;
+    final subscription = sync.watchRecords(collection).listen((snapshot) async {
+      if (!mounted) return;
+      var keepLocalRecords = snapshot.metadata.isFromCache;
+      if (!snapshot.metadata.isFromCache && !_migrationCompleted) {
+        try {
+          keepLocalRecords = await _ensureLegacyMigration();
+        } catch (error) {
+          keepLocalRecords = true;
+          debugPrint('Se reintentará la migración de $collection al recuperar conexión: $error');
+        }
+      }
+      final documents = snapshot.docs.toList();
+      DateTime timestamp(Map<String, dynamic> data) {
+        final value = data['updatedAt'];
+        return value is Timestamp ? value.toDate() : DateTime.fromMillisecondsSinceEpoch(0);
+      }
+      documents.sort((a, b) => timestamp(b.data()).compareTo(timestamp(a.data())));
+      final records = documents.map((document) {
+        final data = document.data();
+        data['id'] = document.id;
+        return decode(data);
+      }).toList();
+      if (keepLocalRecords) {
+        final ids = records.map((record) => record.id).toSet();
+        for (final local in target) {
+          if (ids.add(local.id)) records.add(local);
+        }
+      }
+      if (!mounted) return;
+      setState(() { target..clear()..addAll(records); });
+      await _guardarTodo();
+    }, onError: (Object error) {
+      debugPrint('Error sincronizando $collection: $error');
+    });
+    _syncSubscriptions.add(subscription);
+  }
+
+  void _escucharInsulina() {
+    final sync = _cloudSync;
+    if (sync == null) return;
+    final subscription = sync.watchRecords('insulina').listen((snapshot) async {
+      if (!mounted) return;
+      if (!snapshot.metadata.isFromCache && !_migrationCompleted) {
+        try { await _ensureLegacyMigration(); } catch (error) { debugPrint('Se reintentará la migración de insulina al recuperar conexión: $error'); }
+      }
+      final matching = snapshot.docs.where((document) => document.id == 'hoy');
+      if (matching.isEmpty) return;
+      final raw = matching.first.data()['marcas'];
+      if (raw is! List || raw.length != 5) return;
+      final remote = raw.map((value) => value == true).toList();
+      _hasStoredInsulina = true;
+      setState(() => insulinaHoy = remote);
+      await _guardarTodo();
+    }, onError: (Object error) {
+      debugPrint('Error sincronizando insulina: $error');
+    });
+    _syncSubscriptions.add(subscription);
+  }
+  void _guardarInsulina() {
+    final sync = _cloudSync;
+    if (sync == null) return;
+    unawaited(sync.saveRecord('insulina', 'hoy', {'marcas': List<bool>.from(insulinaHoy)}).catchError((Object error) {
+      debugPrint('No se pudo guardar insulina en Firestore: $error');
+    }));
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final pages = [
-      HomePage(nombre: widget.nombre, emergencia: widget.emergencia, correo: widget.correo, onCambiarCorreo: widget.onCambiarCorreo, fotoPath: widget.fotoPath, onEditarNombre: widget.onEditarNombre, onCambiarFoto: widget.onCambiarFoto, insulinaHoy: insulinaHoy, onToggleInsulina: (i) { _cambiar(() => insulinaHoy[i] = !insulinaHoy[i]); }, glicemias: glicemias, saldo: saldo, onGoSalud: () => _irA(1), onGoMedicamentos: () => _irA(2), onGoDinero: () => _irA(3), onGoCompras: () => _irA(4), onGoCitas: () => _irA(5), scrollController: _scroll,),
-      SaludPage(glicemias: glicemias, presiones: presiones, onAddGlicemia: (g) => _cambiar(() => glicemias.insert(0, g)), onAddPresion: (p) => _cambiar(() => presiones.insert(0, p)), onDeleteGlicemia: (i) => _cambiar(() => glicemias.removeAt(i)), onDeletePresion: (i) => _cambiar(() => presiones.removeAt(i)), onEditGlicemia: (i,g) => _cambiar(() => glicemias[i]=g), onEditPresion: (i,p) => _cambiar(() => presiones[i]=p),),
-      MedicamentosPage(medicamentos: medicamentos, onAdd: (m) => _cambiar(() => medicamentos.add(m)), onToggle: (i) => _cambiar(() => medicamentos[i].tomado = !medicamentos[i].tomado), onDelete: (i) => _cambiar(() => medicamentos.removeAt(i)), onEdit: (i,m) => _cambiar(() => medicamentos[i]=m),),
-      DineroPage(movimientos: movimientos, saldo: saldo, onAdd: (m) => _cambiar(() => movimientos.insert(0, m)), onDelete: (i) => _cambiar(() => movimientos.removeAt(i)), onEdit: (i,m) => _cambiar(() => movimientos[i]=m),),
-      ComprasPage(compras: compras, onAdd: (c) => _cambiar(() => compras.add(c)), onToggle: (i) => _cambiar(() => compras[i].comprado = !compras[i].comprado), onDelete: (i) => _cambiar(() => compras.removeAt(i)), onEdit: (i,c) => _cambiar(() => compras[i]=c),),
-      CitasPage(citas: citas, onAdd: (c) => _cambiar(() => citas.add(c)), onDelete: (i) => _cambiar(() => citas.removeAt(i)), onEdit: (i,c) => _cambiar(() => citas[i]=c),),
-      PerfilPage(nombre: widget.nombre, emergencia: widget.emergencia, correo: widget.correo, onCambiarCorreo: widget.onCambiarCorreo, fotoPath: widget.fotoPath, onEditarNombre: widget.onEditarNombre, onCambiarEmergencia: widget.onCambiarEmergencia, onCambiarFoto: widget.onCambiarFoto,),
+      HomePage(nombre: widget.nombre, emergencia: widget.emergencia, correo: widget.correo, onCambiarCorreo: widget.onCambiarCorreo, fotoPath: widget.fotoPath, onEditarNombre: widget.onEditarNombre, onCambiarFoto: widget.onCambiarFoto, insulinaHoy: insulinaHoy, onToggleInsulina: (i) { _cambiar(() => insulinaHoy[i] = !insulinaHoy[i]); _guardarInsulina(); }, glicemias: glicemias, saldo: saldo, onGoSalud: () => _irA(1), onGoMedicamentos: () => _irA(2), onGoDinero: () => _irA(3), onGoCompras: () => _irA(4), onGoCitas: () => _irA(5), scrollController: _scroll),
+      SaludPage(glicemias: glicemias, presiones: presiones, onAddGlicemia: (record) => _agregarRegistro('glicemias', glicemias, record, primero: true), onAddPresion: (record) => _agregarRegistro('presiones', presiones, record, primero: true), onDeleteGlicemia: (i) => _eliminarRegistro('glicemias', glicemias, i), onDeletePresion: (i) => _eliminarRegistro('presiones', presiones, i), onEditGlicemia: (i, record) => _editarRegistro('glicemias', glicemias, i, record), onEditPresion: (i, record) => _editarRegistro('presiones', presiones, i, record)),
+      MedicamentosPage(medicamentos: medicamentos, onAdd: (record) => _agregarRegistro('medicamentos', medicamentos, record), onToggle: (i) { if (i >= 0 && i < medicamentos.length) { _cambiar(() => medicamentos[i].tomado = !medicamentos[i].tomado); _guardarRegistro('medicamentos', medicamentos[i]); } }, onDelete: (i) => _eliminarRegistro('medicamentos', medicamentos, i), onEdit: (i, record) => _editarRegistro('medicamentos', medicamentos, i, record)),
+      DineroPage(movimientos: movimientos, saldo: saldo, onAdd: (record) => _agregarRegistro('movimientos', movimientos, record, primero: true), onDelete: (i) => _eliminarRegistro('movimientos', movimientos, i), onEdit: (i, record) => _editarRegistro('movimientos', movimientos, i, record)),
+      ComprasPage(compras: compras, onAdd: (record) => _agregarRegistro('compras', compras, record), onToggle: (i) { if (i >= 0 && i < compras.length) { _cambiar(() => compras[i].comprado = !compras[i].comprado); _guardarRegistro('compras', compras[i]); } }, onDelete: (i) => _eliminarRegistro('compras', compras, i), onEdit: (i, record) => _editarRegistro('compras', compras, i, record)),
+      CitasPage(citas: citas, onAdd: (record) => _agregarRegistro('citas', citas, record), onDelete: (i) => _eliminarRegistro('citas', citas, i), onEdit: (i, record) => _editarRegistro('citas', citas, i, record)),
+      PerfilPage(nombre: widget.nombre, emergencia: widget.emergencia, correo: widget.correo, onCambiarCorreo: widget.onCambiarCorreo, fotoPath: widget.fotoPath, onEditarNombre: widget.onEditarNombre, onCambiarEmergencia: widget.onCambiarEmergencia, onCambiarFoto: widget.onCambiarFoto),
     ];
-    return Scaffold(body: pages[_index], bottomNavigationBar: NavigationBar(selectedIndex: _index, onDestinationSelected: (i) => setState(() => _index = i), indicatorColor: uvidaGreen.withOpacity(0.15), destinations: const [NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Inicio',), NavigationDestination(icon: Icon(Icons.favorite_outline), selectedIcon: Icon(Icons.favorite), label: 'Salud',), NavigationDestination(icon: Icon(Icons.medication_outlined), selectedIcon: Icon(Icons.medication), label: 'Medicamentos',), NavigationDestination(icon: Icon(Icons.attach_money), selectedIcon: Icon(Icons.attach_money), label: 'Dinero',), NavigationDestination(icon: Icon(Icons.shopping_cart_outlined), selectedIcon: Icon(Icons.shopping_cart), label: 'Compras',), NavigationDestination(icon: Icon(Icons.calendar_today_outlined), selectedIcon: Icon(Icons.calendar_today), label: 'Citas',), NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Perfil',),],),);
+    return Scaffold(body: pages[_index], bottomNavigationBar: NavigationBar(selectedIndex: _index, onDestinationSelected: (i) => setState(() => _index = i), indicatorColor: uvidaGreen.withOpacity(0.15), destinations: const [NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Inicio'), NavigationDestination(icon: Icon(Icons.favorite_outline), selectedIcon: Icon(Icons.favorite), label: 'Salud'), NavigationDestination(icon: Icon(Icons.medication_outlined), selectedIcon: Icon(Icons.medication), label: 'Medicamentos'), NavigationDestination(icon: Icon(Icons.attach_money), selectedIcon: Icon(Icons.attach_money), label: 'Dinero'), NavigationDestination(icon: Icon(Icons.shopping_cart_outlined), selectedIcon: Icon(Icons.shopping_cart), label: 'Compras'), NavigationDestination(icon: Icon(Icons.calendar_today_outlined), selectedIcon: Icon(Icons.calendar_today), label: 'Citas'), NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Perfil')]),);
   }
 }
-
 // ================= INICIO =================
 class HomePage extends StatelessWidget {
   final String nombre; final String emergencia; final String correo; final String? fotoPath; final VoidCallback onEditarNombre; final VoidCallback onCambiarFoto; final VoidCallback onCambiarCorreo; final List<bool> insulinaHoy; final Function(int) onToggleInsulina; final List<Glicemia> glicemias; final double saldo; final VoidCallback onGoSalud; final VoidCallback onGoMedicamentos; final VoidCallback onGoDinero; final VoidCallback onGoCompras; final VoidCallback onGoCitas; final ScrollController scrollController;
@@ -313,7 +879,6 @@ class _PantallaLoginState extends State<PantallaLogin> {
       } else {
         await FirebaseAuth.instance.signInWithEmailAndPassword(email: correoC.text.trim(), password: claveC.text.trim());
       }
-      await _bajarDeNube();
     } catch (e) {
       setState(() => error = 'No se pudo entrar. Si es primera vez, toque "No tengo cuenta, Registrarme".');
     }
@@ -323,6 +888,7 @@ class _PantallaLoginState extends State<PantallaLogin> {
     return StreamBuilder<User?>(
       stream: FirebaseAuth.instance.authStateChanges(),
       builder: (c, snap) {
+        _logDart('Login authStateChanges: connection=${snap.connectionState} hasData=${snap.hasData} hasError=${snap.hasError} error=${snap.error}');
         if (snap.connectionState == ConnectionState.waiting) {
           return const MaterialApp(home: Scaffold(body: Center(child: CircularProgressIndicator())));
         }
