@@ -2,6 +2,7 @@
 import 'dart:io';
 import 'dart:async';
 import 'dart:math';
+import 'dart:typed_data';
 import 'dart:ui';
 import 'package:flutter/material.dart'; import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -11,6 +12,8 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:image/image.dart' as img;
+import 'package:path_provider/path_provider.dart';
 import 'firebase_options.dart';
 import 'cloud_sync_service.dart';
 import 'medication_notification_service.dart';
@@ -570,6 +573,163 @@ class _UvidaAppState extends State<UvidaApp> {
     }
   }
 
+  static const int _fotoMaxBytes = 200 * 1024; // binario antes de Base64
+  static const int _fotoMaxBase64 = 280 * 1024; // margen seguro < 1MiB doc
+  static const int _fotoMaxLado = 256;
+
+  String _fotoVersionKey(String uid) => 'uvida_user_${uid}_profile_fotoVersion';
+  String _fotoUpdatedAtKey(String uid) => 'uvida_user_${uid}_profile_fotoUpdatedAtMs';
+  String _fotoHashKey(String uid) => 'uvida_user_${uid}_profile_fotoHash';
+
+  Future<File> _fotoLocalFile(String uid) async {
+    final dir = await getApplicationDocumentsDirectory();
+    final fotoDir = Directory('${dir.path}${Platform.pathSeparator}uvida_profile_photos');
+    if (!await fotoDir.exists()) await fotoDir.create(recursive: true);
+    return File('${fotoDir.path}${Platform.pathSeparator}$uid.jpg');
+  }
+
+  String _fotoHash(String base64) => '${base64.length}:${base64.hashCode}';
+
+  Future<Uint8List?> _comprimirFotoBytes(String sourcePath) async {
+    final bytes = await File(sourcePath).readAsBytes();
+    final decoded = img.decodeImage(bytes);
+    if (decoded == null) return null;
+    final oriented = img.bakeOrientation(decoded);
+    var resized = oriented;
+    if (oriented.width > _fotoMaxLado || oriented.height > _fotoMaxLado) {
+      resized = img.copyResize(
+        oriented,
+        width: oriented.width >= oriented.height ? _fotoMaxLado : null,
+        height: oriented.height > oriented.width ? _fotoMaxLado : null,
+        maintainAspect: true,
+        interpolation: img.Interpolation.average,
+      );
+    }
+    for (final quality in <int>[75, 65, 55, 45, 35, 25]) {
+      final jpg = Uint8List.fromList(img.encodeJpg(resized, quality: quality));
+      if (jpg.lengthInBytes <= _fotoMaxBytes) return jpg;
+    }
+    // último intento más pequeño
+    final small = img.copyResize(resized, width: 160, maintainAspect: true, interpolation: img.Interpolation.average);
+    final jpg = Uint8List.fromList(img.encodeJpg(small, quality: 35));
+    return jpg.lengthInBytes <= _fotoMaxBytes ? jpg : null;
+  }
+
+  Future<void> _aplicarFotoLocal(String uid, String? path) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = _profileKey(uid, 'fotoPath');
+    if (path == null || path.isEmpty) {
+      await prefs.remove(key);
+      if (prefs.getString('_uvida_legacy_owner_uid') == uid) await prefs.remove('foto_perfil');
+    } else {
+      await prefs.setString(key, path);
+    }
+    if (!mounted) return;
+    setState(() => fotoPath = path);
+  }
+
+  Future<void> _syncFotoRemota(String uid, Map<String, dynamic> data) async {
+    if (!data.containsKey('fotoBase64') && !data.containsKey('fotoVersion') && !data.containsKey('fotoUpdatedAtMs')) {
+      // Perfil antiguo sin campos de foto: si hay foto local válida del mismo UID y nunca se sincronizó, subir una vez.
+      final prefs = await SharedPreferences.getInstance();
+      var localPath = prefs.getString(_profileKey(uid, 'fotoPath'));
+      final legacyOwner = prefs.getString('_uvida_legacy_owner_uid');
+      if ((localPath == null || localPath.isEmpty) && (legacyOwner == null || legacyOwner == uid)) {
+        localPath = prefs.getString('foto_perfil');
+        if (localPath != null && localPath.isNotEmpty) {
+          await prefs.setString(_profileKey(uid, 'fotoPath'), localPath);
+        }
+      }
+      final localHash = prefs.getString(_fotoHashKey(uid));
+      if (localPath != null && localPath.isNotEmpty && (localHash == null || localHash.isEmpty)) {
+        final f = File(localPath);
+        if (await f.exists()) {
+          try {
+            final compressed = await _comprimirFotoBytes(localPath);
+            if (compressed != null) {
+              final b64 = base64Encode(compressed);
+              if (b64.length <= _fotoMaxBase64) {
+                final nextVersion = (prefs.getInt(_fotoVersionKey(uid)) ?? 0) + 1;
+                final nowMs = DateTime.now().millisecondsSinceEpoch;
+                final hash = _fotoHash(b64);
+                final out = await _fotoLocalFile(uid);
+                await out.writeAsBytes(compressed, flush: true);
+                await prefs.setString(_profileKey(uid, 'fotoPath'), out.path);
+                await prefs.setInt(_fotoVersionKey(uid), nextVersion);
+                await prefs.setInt(_fotoUpdatedAtKey(uid), nowMs);
+                await prefs.setString(_fotoHashKey(uid), hash);
+                await _cloudSync?.saveProfile(<String, dynamic>{
+                  'fotoBase64': b64,
+                  'fotoMime': 'image/jpeg',
+                  'fotoVersion': nextVersion,
+                  'fotoUpdatedAtMs': nowMs,
+                });
+                await _aplicarFotoLocal(uid, out.path);
+                _logDart('UvidaApp foto local migrada/sincronizada uid=$uid');
+              }
+            }
+          } catch (error, st) {
+            _logDart('No se pudo migrar foto local a sync', error, st);
+          }
+        }
+      }
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final remoteBase64 = data['fotoBase64'];
+    final remoteVersion = (data['fotoVersion'] as num?)?.toInt() ?? 0;
+    final remoteUpdatedAtMs = (data['fotoUpdatedAtMs'] as num?)?.toInt() ?? 0;
+    final localVersion = prefs.getInt(_fotoVersionKey(uid)) ?? 0;
+    final localUpdatedAtMs = prefs.getInt(_fotoUpdatedAtKey(uid)) ?? 0;
+    final localHash = prefs.getString(_fotoHashKey(uid)) ?? '';
+
+    // No sobrescribir estado local más reciente/desconocido.
+    if (remoteUpdatedAtMs < localUpdatedAtMs) return;
+    if (remoteUpdatedAtMs == localUpdatedAtMs && remoteVersion < localVersion) return;
+
+    if (remoteBase64 is! String || remoteBase64.isEmpty) {
+      // Eliminación explícita remota
+      final hasLocal = (prefs.getString(_profileKey(uid, 'fotoPath')) ?? '').isNotEmpty;
+      final explicitDelete = remoteVersion > 0 || remoteUpdatedAtMs > 0 || data.containsKey('fotoBase64');
+      if (explicitDelete && hasLocal) {
+        try {
+          final file = await _fotoLocalFile(uid);
+          if (await file.exists()) await file.delete();
+        } catch (_) {}
+        await prefs.setInt(_fotoVersionKey(uid), remoteVersion);
+        await prefs.setInt(_fotoUpdatedAtKey(uid), remoteUpdatedAtMs);
+        await prefs.remove(_fotoHashKey(uid));
+        await _aplicarFotoLocal(uid, null);
+      } else {
+        // nada que aplicar
+        await prefs.setInt(_fotoVersionKey(uid), remoteVersion);
+        await prefs.setInt(_fotoUpdatedAtKey(uid), remoteUpdatedAtMs);
+      }
+      return;
+    }
+
+    if (remoteBase64.length > _fotoMaxBase64) return;
+    final remoteHash = _fotoHash(remoteBase64);
+    if (remoteHash == localHash && (prefs.getString(_profileKey(uid, 'fotoPath')) ?? '').isNotEmpty) {
+      await prefs.setInt(_fotoVersionKey(uid), remoteVersion);
+      await prefs.setInt(_fotoUpdatedAtKey(uid), remoteUpdatedAtMs);
+      return;
+    }
+
+    try {
+      final bytes = base64Decode(remoteBase64);
+      final file = await _fotoLocalFile(uid);
+      await file.writeAsBytes(bytes, flush: true);
+      await prefs.setInt(_fotoVersionKey(uid), remoteVersion);
+      await prefs.setInt(_fotoUpdatedAtKey(uid), remoteUpdatedAtMs);
+      await prefs.setString(_fotoHashKey(uid), remoteHash);
+      await _aplicarFotoLocal(uid, file.path);
+      _logDart('UvidaApp foto remota aplicada uid=$uid bytes=${bytes.length} version=$remoteVersion');
+    } catch (error, st) {
+      _logDart('No se pudo aplicar foto remota', error, st);
+    }
+  }
+
   Future<void> _cargar() async {
     _logDart('UvidaApp._cargar started');
     final prefs = await SharedPreferences.getInstance();
@@ -590,11 +750,19 @@ class _UvidaAppState extends State<UvidaApp> {
     final localEmergencia = localValue('emergencia', 'numero_emergencia', '911');
     final localCorreo = localValue('correo', 'correo_usuario', '');
     final localFoto = uid == null ? null : prefs.getString(_profileKey(uid, 'fotoPath'));
-    final localFotoPath = localFoto ?? (canUseLegacy ? prefs.getString('foto_perfil') : null);
+    var localFotoPath = localFoto ?? (canUseLegacy ? prefs.getString('foto_perfil') : null);
+    if (localFotoPath != null && localFotoPath.isNotEmpty) {
+      final f = File(localFotoPath);
+      if (!f.existsSync()) localFotoPath = null;
+    }
     if (uid != null) {
       await prefs.setString(_profileKey(uid, 'nombre'), localNombre);
       await prefs.setString(_profileKey(uid, 'emergencia'), localEmergencia);
       await prefs.setString(_profileKey(uid, 'correo'), localCorreo);
+      // Normaliza foto legacy -> clave por UID para permitir migración/sync.
+      if ((localFoto == null || localFoto.isEmpty) && localFotoPath != null && localFotoPath.isNotEmpty) {
+        await prefs.setString(_profileKey(uid, 'fotoPath'), localFotoPath);
+      }
     }
     if (!mounted) return;
     setState(() {
@@ -641,6 +809,7 @@ class _UvidaAppState extends State<UvidaApp> {
         emergencia = remoteEmergencia;
         correo = remoteCorreo;
       });
+      await _syncFotoRemota(uid, data);
     }, onError: (Object error, StackTrace st) {
       _logDart('Error escuchando el perfil de Firestore', error, st);
     });
@@ -708,18 +877,93 @@ class _UvidaAppState extends State<UvidaApp> {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     final prefs = await SharedPreferences.getInstance();
     final photoKey = uid == null ? 'foto_perfil' : _profileKey(uid, 'fotoPath');
+
     if (opcion == 'quitar') {
+      try {
+        if (uid != null) {
+          final file = await _fotoLocalFile(uid);
+          if (await file.exists()) await file.delete();
+        }
+      } catch (_) {}
       await prefs.remove(photoKey);
-      if (uid != null && prefs.getString('_uvida_legacy_owner_uid') == uid) await prefs.remove('foto_perfil');
+      if (uid != null) {
+        if (prefs.getString('_uvida_legacy_owner_uid') == uid) await prefs.remove('foto_perfil');
+        final nextVersion = (prefs.getInt(_fotoVersionKey(uid)) ?? 0) + 1;
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        await prefs.setInt(_fotoVersionKey(uid), nextVersion);
+        await prefs.setInt(_fotoUpdatedAtKey(uid), nowMs);
+        await prefs.remove(_fotoHashKey(uid));
+        try {
+          await _cloudSync?.saveProfile(<String, dynamic>{
+            'fotoBase64': null,
+            'fotoMime': null,
+            'fotoVersion': nextVersion,
+            'fotoUpdatedAtMs': nowMs,
+          });
+          _logDart('UvidaApp foto eliminada y sincronizada uid=$uid');
+        } catch (error, st) {
+          _logDart('No se pudo sincronizar eliminación de foto', error, st);
+        }
+      }
       if (mounted) setState(() => fotoPath = null);
       return;
     }
+
     if (opcion == 'camara' || opcion == 'galeria') {
       final picker = ImagePicker();
-      final XFile? img = await picker.pickImage(source: opcion == 'camara' ? ImageSource.camera : ImageSource.gallery, imageQuality: 70);
-      if (img != null) {
-        await prefs.setString(photoKey, img.path);
-        if (mounted) setState(() => fotoPath = img.path);
+      final XFile? imgFile = await picker.pickImage(source: opcion == 'camara' ? ImageSource.camera : ImageSource.gallery, imageQuality: 85);
+      if (imgFile == null) return;
+      try {
+        final compressed = await _comprimirFotoBytes(imgFile.path);
+        if (compressed == null) {
+          if (ctx.mounted) {
+            ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('La foto es demasiado grande para sincronizarla gratis. Intente con otra imagen.')));
+          }
+          return;
+        }
+        final b64 = base64Encode(compressed);
+        if (b64.length > _fotoMaxBase64) {
+          if (ctx.mounted) {
+            ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('La foto quedó demasiado grande para sincronizarla. Intente con otra imagen.')));
+          }
+          return;
+        }
+        String localPath = imgFile.path;
+        if (uid != null) {
+          final file = await _fotoLocalFile(uid);
+          await file.writeAsBytes(compressed, flush: true);
+          localPath = file.path;
+          await prefs.setString(photoKey, localPath);
+          final nextVersion = (prefs.getInt(_fotoVersionKey(uid)) ?? 0) + 1;
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          final hash = _fotoHash(b64);
+          await prefs.setInt(_fotoVersionKey(uid), nextVersion);
+          await prefs.setInt(_fotoUpdatedAtKey(uid), nowMs);
+          await prefs.setString(_fotoHashKey(uid), hash);
+          if (mounted) setState(() => fotoPath = localPath);
+          try {
+            await _cloudSync?.saveProfile(<String, dynamic>{
+              'fotoBase64': b64,
+              'fotoMime': 'image/jpeg',
+              'fotoVersion': nextVersion,
+              'fotoUpdatedAtMs': nowMs,
+            });
+            _logDart('UvidaApp foto sincronizada uid=$uid bytes=${compressed.length} base64=${b64.length} version=$nextVersion');
+          } catch (error, st) {
+            _logDart('No se pudo sincronizar foto (queda local)', error, st);
+            if (ctx.mounted) {
+              ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Foto guardada en este dispositivo. Se sincronizará cuando haya conexión.')));
+            }
+          }
+        } else {
+          await prefs.setString(photoKey, localPath);
+          if (mounted) setState(() => fotoPath = localPath);
+        }
+      } catch (error, st) {
+        _logDart('Error al procesar foto de perfil', error, st);
+        if (ctx.mounted) {
+          ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('No se pudo procesar la foto.')));
+        }
       }
     }
   }
