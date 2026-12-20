@@ -1678,6 +1678,24 @@ class _SaludPageState extends State<SaludPage> with SingleTickerProviderStateMix
 }
 
 // ================= MEDICAMENTOS =================
+class _InfoChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  const _InfoChip({required this.icon, required this.label});
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(color: Theme.of(context).colorScheme.onSurface.withOpacity(0.06), borderRadius: BorderRadius.circular(20)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 14, color: Colors.grey),
+        const SizedBox(width: 4),
+        Flexible(child: Text(label, style: const TextStyle(fontSize: 12))),
+      ]),
+    );
+  }
+}
+
 class MedicamentosPage extends StatelessWidget {
   final List<Medicamento> medicamentos;
   final Function(Medicamento) onAdd;
@@ -1886,19 +1904,33 @@ class MedicamentosPage extends StatelessWidget {
                 final m = medicamentos[i];
                 final dias = (m.diasSemana.length == 7) ? 'Todos los días' : m.diasSemana.map((d) => _dias[d - 1]).join(', ');
                 final horaMostrar = m.horaRecordatorio.isNotEmpty ? _horaAmPmDesde24(m.horaRecordatorio) : m.hora;
-                final recordatorio = m.recordatorioActivo && horaMostrar.isNotEmpty
-                    ? '🔔 $horaMostrar ($dias)'
-                    : 'Sin recordatorio';
+                final recordatorio = m.recordatorioActivo && horaMostrar.isNotEmpty ? '🔔 $horaMostrar ($dias)' : 'Sin recordatorio';
+                final estado = m.tomado ? 'Tomado ✓' : 'Pendiente';
                 return Card(
                   margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                  child: ListTile(
-                    leading: Checkbox(value: m.tomado, onChanged: (_) => onToggle(i)),
-                    title: Text(m.nombre, style: TextStyle(fontWeight: FontWeight.bold, decoration: m.tomado ? TextDecoration.lineThrough : null)),
-                    subtitle: Text('${m.dosis} • ${m.hora} • ${m.tomado ? "Tomado ✓" : "Pendiente"}\n$recordatorio${m.codigo.isNotEmpty ? "\nCódigo: ${m.codigo}" : ""}'),
-                    isThreeLine: true,
-                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                      IconButton(icon: const Icon(Icons.edit, color: Colors.blue), onPressed: () => _editar(context, i)),
-                      IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => _eliminar(context, i)),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 10, 8, 6),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Checkbox(value: m.tomado, onChanged: (_) => onToggle(i)),
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(m.nombre, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, decoration: m.tomado ? TextDecoration.lineThrough : null)),
+                          const SizedBox(height: 4),
+                          Wrap(spacing: 8, runSpacing: 4, children: [
+                            _InfoChip(icon: Icons.medication_outlined, label: m.dosis.isNotEmpty ? m.dosis : 'Sin dosis'),
+                            _InfoChip(icon: Icons.schedule, label: m.hora.isNotEmpty ? m.hora : 'Sin hora'),
+                            _InfoChip(icon: m.tomado ? Icons.check_circle_outline : Icons.radio_button_unchecked, label: estado),
+                          ]),
+                          const SizedBox(height: 8),
+                          Text(recordatorio, style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withOpacity(0.78))),
+                          if (m.codigo.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Código: ${m.codigo}', style: const TextStyle(color: Colors.grey))),
+                        ])),
+                      ]),
+                      Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                        TextButton.icon(onPressed: () => _editar(context, i), icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('Editar')),
+                        const SizedBox(width: 4),
+                        TextButton.icon(onPressed: () => _eliminar(context, i), icon: const Icon(Icons.delete_outline, size: 18), label: const Text('Eliminar')),
+                      ]),
                     ]),
                   ),
                 );
@@ -2279,24 +2311,36 @@ class _DineroPageState extends State<DineroPage> {
             ...filtrados.map((entry) {
               final i = entry.key;
               final mv = entry.value;
+              final color = mv.esIngreso ? Colors.green : Colors.red;
               final detalles = <String>[
                 _labelFecha(mv),
                 if (mv.categoria.trim().isNotEmpty) mv.categoria.trim(),
                 if (mv.nota.trim().isNotEmpty) mv.nota.trim(),
               ];
               return Card(
-                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: mv.esIngreso ? Colors.green.withOpacity(0.15) : Colors.red.withOpacity(0.15),
-                    child: Icon(mv.esIngreso ? Icons.arrow_upward : Icons.arrow_downward, color: mv.esIngreso ? Colors.green : Colors.red),
-                  ),
-                  title: Text(mv.concepto, style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text(detalles.join(' • ')),
-                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text('${mv.esIngreso ? '+' : '-'}₡${mv.monto.toStringAsFixed(0)}', style: TextStyle(fontWeight: FontWeight.bold, color: mv.esIngreso ? Colors.green : Colors.red)),
-                    IconButton(icon: const Icon(Icons.edit, color: Colors.blue, size: 20), onPressed: () => _mostrarForm(existente: mv, index: i)),
-                    IconButton(icon: const Icon(Icons.delete_outline, size: 20), onPressed: () => widget.onDelete(i)),
+                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      CircleAvatar(
+                        radius: 20,
+                        backgroundColor: color.withOpacity(0.15),
+                        child: Icon(mv.esIngreso ? Icons.arrow_upward : Icons.arrow_downward, color: color, size: 20),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(mv.concepto, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                        const SizedBox(height: 4),
+                        Text(detalles.join(' • '), style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withOpacity(0.72))),
+                      ])),
+                    ]),
+                    const SizedBox(height: 10),
+                    Row(children: [
+                      Expanded(child: Text('${mv.esIngreso ? '+' : '-'}₡${mv.monto.toStringAsFixed(0)}', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: color))),
+                      IconButton(tooltip: 'Editar', icon: const Icon(Icons.edit_outlined, color: Colors.blue), onPressed: () => _mostrarForm(existente: mv, index: i)),
+                      IconButton(tooltip: 'Eliminar', icon: const Icon(Icons.delete_outline), onPressed: () => widget.onDelete(i)),
+                    ]),
                   ]),
                 ),
               );
@@ -2309,16 +2353,27 @@ class _DineroPageState extends State<DineroPage> {
             ...movs.asMap().entries.where((e) => _fechaDe(e.value) == null).map((entry) {
               final i = entry.key;
               final mv = entry.value;
+              final detalles = <String>[_labelFecha(mv), if (mv.categoria.isNotEmpty) mv.categoria, if (mv.nota.isNotEmpty) mv.nota];
               return Card(
-                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: ListTile(
-                  leading: const CircleAvatar(child: Icon(Icons.history)),
-                  title: Text(mv.concepto),
-                  subtitle: Text([_labelFecha(mv), if (mv.categoria.isNotEmpty) mv.categoria, if (mv.nota.isNotEmpty) mv.nota].join(' • ')),
-                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text('${mv.esIngreso ? '+' : '-'}₡${mv.monto.toStringAsFixed(0)}'),
-                    IconButton(icon: const Icon(Icons.edit, color: Colors.blue, size: 20), onPressed: () => _mostrarForm(existente: mv, index: i)),
-                    IconButton(icon: const Icon(Icons.delete_outline, size: 20), onPressed: () => widget.onDelete(i)),
+                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const CircleAvatar(radius: 20, child: Icon(Icons.history, size: 20)),
+                      const SizedBox(width: 12),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(mv.concepto, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                        const SizedBox(height: 4),
+                        Text(detalles.join(' • '), style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withOpacity(0.72))),
+                      ])),
+                    ]),
+                    const SizedBox(height: 10),
+                    Row(children: [
+                      Expanded(child: Text('${mv.esIngreso ? '+' : '-'}₡${mv.monto.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
+                      IconButton(tooltip: 'Editar', icon: const Icon(Icons.edit_outlined, color: Colors.blue), onPressed: () => _mostrarForm(existente: mv, index: i)),
+                      IconButton(tooltip: 'Eliminar', icon: const Icon(Icons.delete_outline), onPressed: () => widget.onDelete(i)),
+                    ]),
                   ]),
                 ),
               );
@@ -2753,16 +2808,32 @@ class CitasPage extends StatelessWidget {
         : 'Sin recordatorio';
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: ListTile(
-        leading: CircleAvatar(backgroundColor: estadoColor.withOpacity(0.2), child: Icon(Icons.calendar_today, color: estadoColor)),
-        title: Text(ct.tituloMostrar, style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text('${ct.tipoLugar} • ${ct.fechaMostrar}\nLugar: ${ct.lugar}${ct.motivo.isNotEmpty ? '\nMotivo: ${ct.motivo}' : ''}\nEstado: ${_labelEstado(ct.estado)} • $recordatorio'),
-        isThreeLine: true,
-        trailing: Wrap(spacing: 0, children: [
-          IconButton(icon: const Icon(Icons.calendar_month, color: Colors.orange), tooltip: 'Pasar a mi Calendario', onPressed: () => abrirCitaEnCalendario(ct)),
-          IconButton(icon: const Icon(Icons.edit, color: Colors.blue), onPressed: () => _guardarCita(context, existente: ct)),
-          IconButton(icon: const Icon(Icons.phone, color: Colors.green), onPressed: () => launchUrl(Uri.parse('tel:911'))),
-          IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => _eliminarCita(context, ct)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 10, 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            CircleAvatar(backgroundColor: estadoColor.withOpacity(0.2), child: Icon(Icons.calendar_today, color: estadoColor)),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(ct.tituloMostrar, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+              const SizedBox(height: 4),
+              Text('${ct.tipoLugar} • ${ct.fechaMostrar}', style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withOpacity(0.8))),
+            ])),
+          ]),
+          const SizedBox(height: 10),
+          if (ct.lugar.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('Lugar: ${ct.lugar}')),
+          if (ct.motivo.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('Motivo: ${ct.motivo}')),
+          Wrap(spacing: 8, runSpacing: 6, children: [
+            _InfoChip(icon: Icons.info_outline, label: 'Estado: ${_labelEstado(ct.estado)}'),
+            _InfoChip(icon: Icons.notifications_none, label: recordatorio),
+          ]),
+          const SizedBox(height: 8),
+          Wrap(alignment: WrapAlignment.end, spacing: 4, runSpacing: 4, children: [
+            TextButton.icon(onPressed: () => abrirCitaEnCalendario(ct), icon: const Icon(Icons.calendar_month, color: Colors.orange, size: 18), label: const Text('Calendario')),
+            TextButton.icon(onPressed: () => _guardarCita(context, existente: ct), icon: const Icon(Icons.edit_outlined, color: Colors.blue, size: 18), label: const Text('Editar')),
+            TextButton.icon(onPressed: () => launchUrl(Uri.parse('tel:911')), icon: const Icon(Icons.phone, color: Colors.green, size: 18), label: const Text('Llamar')),
+            TextButton.icon(onPressed: () => _eliminarCita(context, ct), icon: const Icon(Icons.delete_outline, size: 18), label: const Text('Eliminar')),
+          ]),
         ]),
       ),
     );
