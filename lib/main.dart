@@ -655,15 +655,15 @@ class _UvidaAppState extends State<UvidaApp> {
                 final out = await _fotoLocalFile(uid);
                 await out.writeAsBytes(compressed, flush: true);
                 await prefs.setString(_profileKey(uid, 'fotoPath'), out.path);
-                await prefs.setInt(_fotoVersionKey(uid), nextVersion);
-                await prefs.setInt(_fotoUpdatedAtKey(uid), nowMs);
-                await prefs.setString(_fotoHashKey(uid), hash);
                 await _cloudSync?.saveProfile(<String, dynamic>{
                   'fotoBase64': b64,
                   'fotoMime': 'image/jpeg',
                   'fotoVersion': nextVersion,
                   'fotoUpdatedAtMs': nowMs,
                 });
+                await prefs.setInt(_fotoVersionKey(uid), nextVersion);
+                await prefs.setInt(_fotoUpdatedAtKey(uid), nowMs);
+                await prefs.setString(_fotoHashKey(uid), hash);
                 await _aplicarFotoLocal(uid, out.path);
                 _logDart('UvidaApp foto local migrada/sincronizada uid=$uid');
               }
@@ -937,9 +937,6 @@ class _UvidaAppState extends State<UvidaApp> {
           final nextVersion = (prefs.getInt(_fotoVersionKey(uid)) ?? 0) + 1;
           final nowMs = DateTime.now().millisecondsSinceEpoch;
           final hash = _fotoHash(b64);
-          await prefs.setInt(_fotoVersionKey(uid), nextVersion);
-          await prefs.setInt(_fotoUpdatedAtKey(uid), nowMs);
-          await prefs.setString(_fotoHashKey(uid), hash);
           if (mounted) setState(() => fotoPath = localPath);
           try {
             await _cloudSync?.saveProfile(<String, dynamic>{
@@ -948,6 +945,9 @@ class _UvidaAppState extends State<UvidaApp> {
               'fotoVersion': nextVersion,
               'fotoUpdatedAtMs': nowMs,
             });
+            await prefs.setInt(_fotoVersionKey(uid), nextVersion);
+            await prefs.setInt(_fotoUpdatedAtKey(uid), nowMs);
+            await prefs.setString(_fotoHashKey(uid), hash);
             _logDart('UvidaApp foto sincronizada uid=$uid bytes=${compressed.length} base64=${b64.length} version=$nextVersion');
           } catch (error, st) {
             _logDart('No se pudo sincronizar foto (queda local)', error, st);
