@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:async';
 import 'dart:math';
@@ -3130,13 +3130,31 @@ class PerfilPage extends StatelessWidget {
         PopupMenuButton<String>(
           tooltip: 'Menú',
           icon: const Icon(Icons.more_vert),
-          onSelected: (v) {
+          onSelected: (v) async {
             if (v == 'tema') mostrarTemasUvida(context);
             if (v == 'acerca') mostrarAcercaDeUvida(context);
+            if (v == 'salir') {
+              final confirmar = await showDialog<bool>(
+                context: context,
+                builder: (dialogContext) => AlertDialog(
+                  title: const Text('Cerrar sesión'),
+                  content: const Text('¿Desea cerrar la sesión de esta cuenta en UVIDA? Sus datos no se eliminarán.'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Cancelar')),
+                    FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('Cerrar sesión')),
+                  ],
+                ),
+              );
+              if (confirmar == true) {
+                await FirebaseAuth.instance.signOut();
+              }
+            }
           },
           itemBuilder: (_) => const [
             PopupMenuItem(value: 'tema', child: Text('Apariencia / Tema')),
             PopupMenuItem(value: 'acerca', child: Text('Acerca de...')),
+            PopupMenuDivider(),
+            PopupMenuItem(value: 'salir', child: Row(children: [Icon(Icons.logout, color: Colors.orange), SizedBox(width: 10), Text('Cerrar sesión')])),
           ],
         ),
       ]),
@@ -3174,6 +3192,13 @@ class PerfilPage extends StatelessWidget {
                 FilledButton.icon(onPressed: onCambiarEmergencia, icon: const Icon(Icons.emergency_outlined), label: Text('Emergencia: $emergencia', maxLines: 2, overflow: TextOverflow.ellipsis), style: FilledButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white, minimumSize: const Size(0, 48))),
                 const SizedBox(height: 8),
                 const Text('Toca el botón de emergencia para cambiar el número.', style: TextStyle(color: Colors.grey, fontSize: 12), textAlign: TextAlign.center),
+                const SizedBox(height: 28),
+                OutlinedButton.icon(
+                  onPressed: () => eliminarCuentaUvida(context, correo),
+                  icon: const Icon(Icons.delete_forever_outlined, color: Colors.red),
+                  label: const Text('Eliminar mi cuenta', style: TextStyle(color: Colors.red)),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48), side: const BorderSide(color: Colors.red)),
+                ),
               ]),
             ),
           ),
@@ -3194,6 +3219,7 @@ class _PantallaLoginState extends State<PantallaLogin> {
   bool registrando = false;
   String error = '';
   bool cargando = false;
+  bool _mostrarClave = false;
   Future<void> _entrar() async {
     if (correoC.text.trim().isEmpty || claveC.text.trim().length < 6) {
       setState(() => error = 'Ponga un correo válido y clave de mínimo 6 letras.');
@@ -3210,6 +3236,23 @@ class _PantallaLoginState extends State<PantallaLogin> {
       setState(() => error = 'No se pudo entrar. Si es primera vez, toque "No tengo cuenta, Registrarme".');
     }
     setState(() => cargando = false);
+  }
+
+  Future<String?> _mostrarDialogoRecuperarContrasena(BuildContext context) async {
+    final ctrl = TextEditingController();
+    final focusNode = FocusNode();
+    focusNode.requestFocus();
+    return await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Recuperar contraseña'),
+        content: TextField(controller: ctrl, focusNode: focusNode, autofocus: true, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Correo electrónico')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, ctrl.text.trim()), child: const Text('Enviar')),
+        ],
+      ),
+    );
   }
   @override Widget build(BuildContext context) {
     return StreamBuilder<User?>(
@@ -3232,10 +3275,57 @@ class _PantallaLoginState extends State<PantallaLogin> {
               const SizedBox(height: 28),
               TextField(controller: correoC, keyboardType: TextInputType.emailAddress, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Correo', labelStyle: TextStyle(color: Colors.white70), enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white54)), focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white)))),
               const SizedBox(height: 12),
-              TextField(controller: claveC, obscureText: true, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Contraseña (mínimo 6 letras)', labelStyle: TextStyle(color: Colors.white70), enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white54)), focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white)))),
+              TextField(controller: claveC, obscureText: !_mostrarClave, style: const TextStyle(color: Colors.white), decoration: InputDecoration(
+      labelText: 'Contraseña (mínimo 6 letras)',
+      labelStyle: const TextStyle(color: Colors.white70),
+      enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white54)),
+      focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white)),
+      suffixIcon: _mostrarClave
+          ? IconButton(icon: const Icon(Icons.visibility_off, color: Colors.white70), onPressed: () => setState(() => _mostrarClave = false))
+          : IconButton(icon: const Icon(Icons.visibility, color: Colors.white70), onPressed: () => setState(() => _mostrarClave = true)),
+    ),),
               if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text(error, textAlign: TextAlign.center, style: const TextStyle(color: Colors.redAccent))),
               const SizedBox(height: 20),
               cargando ? const CircularProgressIndicator(color: Colors.white) : ElevatedButton(onPressed: _entrar, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00A651), minimumSize: const Size(double.infinity, 50)), child: Text(registrando ? 'REGISTRARME' : 'ENTRAR', style: const TextStyle(color: Colors.white, fontSize: 16))),
+              TextButton(onPressed: () async {
+                  if (!context.mounted) return;
+                  final email = await _mostrarDialogoRecuperarContrasena(context);
+                  if (email == null || !context.mounted || email.isEmpty) return;
+                  try {
+                  await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+                  if (!context.mounted) return;
+                  await showDialog<void>(
+                    context: context,
+                    barrierDismissible: true,
+                    builder: (dialogContext) => AlertDialog(
+                      title: const Text('Correo enviado'),
+                      content: Text('Se ha enviado un enlace para restablecer la contraseña a la dirección $email. Revise su bandeja de entrada.'),
+                      actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Aceptar'))],
+                    ),
+                  );
+                } on FirebaseAuthException catch (e) {
+                  if (!context.mounted) return;
+                  String msg;
+                  switch (e.code) {
+                    case 'invalid-email':
+                      msg = 'El formato del correo no es válido.';
+                      break;
+                    case 'user-not-found':
+                      msg = 'No existe una cuenta con este correo. Verifique la dirección e intente de nuevo.';
+                      break;
+                    case 'too-many-requests':
+                      msg = 'Demasiados intentos fallidos. Intente más tarde.';
+                      break;
+                    default:
+                      msg = 'Error: ${e.message}';
+                  }
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                } catch (_) {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Error inesperado al enviar el enlace.')));
+                }
+              }, child: const Text('¿Olvidaste tu contraseña?')),
               TextButton(onPressed: () => setState(() { registrando = !registrando; error = ''; }), child: Text(registrando ? 'Ya tengo cuenta, Entrar' : 'No tengo cuenta, Registrarme', style: const TextStyle(color: Colors.white))),
             ])),
           ),
@@ -3246,3 +3336,202 @@ class _PantallaLoginState extends State<PantallaLogin> {
 }
 
 
+
+
+Future<void> eliminarCuentaUvida(BuildContext context, String email) async {
+  final auth = FirebaseAuth.instance;
+  User? user = auth.currentUser;
+  if (user == null || user.uid.isEmpty) return;
+  final uid = user.uid;
+  final correoCuenta = (user.email ?? email).trim();
+  if (correoCuenta.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('No se encontró el correo de la cuenta.')),
+    );
+    return;
+  }
+
+  final passwordController = TextEditingController();
+  bool mostrarContrasena = false;
+  final password = await showDialog<String>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setDialogState) => AlertDialog(
+        title: const Text('Verificar identidad'),
+        content: TextField(
+          controller: passwordController,
+          autofocus: true,
+          obscureText: !mostrarContrasena,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(
+            labelText: 'Contraseña actual',
+            suffixIcon: IconButton(
+              tooltip: mostrarContrasena ? 'Ocultar contraseña' : 'Mostrar contraseña',
+              icon: Icon(mostrarContrasena ? Icons.visibility_off : Icons.visibility),
+              onPressed: () => setDialogState(() => mostrarContrasena = !mostrarContrasena),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(passwordController.text),
+            child: const Text('Continuar'),
+          ),
+        ],
+      ),
+    ),
+  );
+  passwordController.dispose();
+  if (password == null) return;
+  if (password.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Debe escribir su contraseña actual.')),
+    );
+    return;
+  }
+
+  try {
+    final credential = EmailAuthProvider.credential(
+      email: correoCuenta,
+      password: password,
+    );
+    if (Platform.isWindows) {
+      // En Windows, reauthenticateWithCredential puede devolver unknown-error.
+      // Validar las credenciales con el inicio de sesión normal y confirmar el UID.
+      final resultado = await auth.signInWithEmailAndPassword(
+        email: correoCuenta,
+        password: password,
+      );
+      if (resultado.user == null || resultado.user!.uid != uid) {
+        throw FirebaseAuthException(
+          code: 'user-mismatch',
+          message: 'Las credenciales no corresponden a la cuenta que está abierta.',
+        );
+      }
+      user = resultado.user;
+    } else {
+      await user!.reauthenticateWithCredential(credential);
+    }
+  } on FirebaseAuthException catch (e) {
+    if (!context.mounted) return;
+    final mensaje = e.code == 'wrong-password' || e.code == 'invalid-credential'
+        ? 'La contraseña no es correcta. No se eliminó la cuenta.'
+        : 'Firebase no pudo verificar la identidad. Código: ${e.code}. ${e.message ?? ''}';
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('No se pudo verificar la identidad'),
+        content: SelectableText(mensaje),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Aceptar'),
+          ),
+        ],
+      ),
+    );
+    return;
+  } catch (e) {
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Error al verificar la identidad'),
+        content: SelectableText('No se eliminó la cuenta. Detalle: $e'),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Aceptar'),
+          ),
+        ],
+      ),
+    );
+    return;
+  }
+
+  if (!context.mounted) return;
+  final confirmar = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Eliminar cuenta definitivamente'),
+      content: const Text(
+        'Esta acción es permanente. Se eliminarán su cuenta de acceso y los datos asociados a ella en UVIDA (registros de salud, medicamentos, insulina, dinero, compras, citas y perfil). No se puede deshacer. ¿Desea continuar?',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: const Text('Eliminar definitivamente'),
+        ),
+      ],
+    ),
+  );
+  if (confirmar != true || !context.mounted) return;
+
+  // Mostrar progreso y evitar dobles pulsaciones durante la eliminación.
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const PopScope(
+      canPop: false,
+      child: AlertDialog(
+        content: Row(
+          children: [CircularProgressIndicator(), SizedBox(width: 20), Expanded(child: Text('Eliminando cuenta y datos...'))],
+        ),
+      ),
+    ),
+  );
+
+  try {
+    // El método existente elimina los documentos remotos del UID actual.
+    await UvidaCloudSync(uid).deleteAllUserData();
+
+    // Eliminar los datos locales pertenecientes exclusivamente a este UID.
+    final prefs = await SharedPreferences.getInstance();
+    final prefKeys = prefs.getKeys().where((key) => key.startsWith('uvida_user_${uid}_')).toList();
+    for (final key in prefKeys) {
+      await prefs.remove(key);
+    }
+
+    // Eliminar la foto local de este usuario, si existe.
+    try {
+      final appDir = await getApplicationDocumentsDirectory();
+      final photo = File('${appDir.path}${Platform.pathSeparator}uvida_profile_photos${Platform.pathSeparator}$uid.jpg');
+      if (await photo.exists()) await photo.delete();
+    } catch (e) {
+      debugPrint('No se pudo borrar la foto local de UVIDA: $e');
+    }
+
+    // Requiere la reautenticación recién realizada; esto sí elimina Firebase Auth.
+    await user!.delete();
+
+    if (!context.mounted) return;
+    Navigator.of(context, rootNavigator: true).pop(); // cerrar progreso
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('La cuenta y sus datos fueron eliminados.')),
+    );
+  } on FirebaseAuthException catch (e) {
+    if (!context.mounted) return;
+    Navigator.of(context, rootNavigator: true).pop();
+    final mensaje = e.code == 'requires-recent-login'
+        ? 'Por seguridad, vuelva a iniciar sesión e intente eliminar la cuenta otra vez.'
+        : 'No se pudo eliminar la cuenta: ${e.message ?? e.code}';
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(mensaje)));
+  } catch (e) {
+    if (!context.mounted) return;
+    Navigator.of(context, rootNavigator: true).pop();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('No se pudo completar la eliminación. La cuenta de acceso se conservó. Detalle: $e')),
+    );
+  }
+}

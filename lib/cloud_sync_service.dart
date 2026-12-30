@@ -115,4 +115,36 @@ class UvidaCloudSync {
     });
     return true;
   }
+
+  /// Elimina TODOS los datos Firestore del usuario autenticado (solo su UID).
+  /// No toca otros usuarios. Lanza error si no puede completar la eliminación.
+  Future<void> deleteAllUserData() async {
+    const collections = <String>[
+      'glicemias',
+      'presiones',
+      'medicamentos',
+      'movimientos',
+      'compras',
+      'citas',
+      'insulina',
+      'syncMetadata',
+      'perfil',
+    ];
+    for (final name in collections) {
+      final snap = await _records(name).get();
+      final docs = snap.docs;
+      for (var i = 0; i < docs.length; i += 400) {
+        final batch = FirebaseFirestore.instance.batch();
+        final end = (i + 400 < docs.length) ? i + 400 : docs.length;
+        for (var j = i; j < end; j++) {
+          batch.delete(docs[j].reference);
+        }
+        await batch.commit();
+      }
+    }
+    final root = await _user.get();
+    if (root.exists) {
+      await _user.delete();
+    }
+  }
 }
